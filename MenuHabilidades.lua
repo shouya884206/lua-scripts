@@ -1,12 +1,5 @@
--- MenuHabilidades (LocalScript) — VERSIÓN DE PRUEBA, aparte del juego
--- Ponlo en: StarterPlayer > StarterPlayerScripts
--- Solo aparece para el dueño del juego.
---
--- Funciones:
---   * Velocidad y salto personalizados
---   * Mirilla con auto apuntado (con un arma en la mano) a jugadores y jefes
---   * Lista de huevos del mapa (clase, tamaño, hábitat) para teletransportarse
---   * Botón "–" que lo minimiza a un circulito flotante que se arrastra
+-- MenuHabilidades.lua
+-- Script autocontenido para cliente (velocidad, salto, puntito de apuntado y huevos con regreso a inicio)
 
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
@@ -14,15 +7,12 @@ local RunService = game:GetService("RunService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local player = Players.LocalPlayer
-if game.CreatorType == Enum.CreatorType.User and player.UserId ~= game.CreatorId then
-	return -- solo el dueño
-end
+if not player then return end
 local playerGui = player:WaitForChild("PlayerGui")
 
--- Config del juego (nombres de clases y alcance de armas), si existe
 local Config
 pcall(function()
-	Config = require(ReplicatedStorage:WaitForChild("Shared", 5):WaitForChild("Config", 5))
+	Config = require(ReplicatedStorage:WaitForChild("Shared", 3):WaitForChild("Config", 3))
 end)
 
 --------------------------------------------------------------------
@@ -30,7 +20,8 @@ end)
 --------------------------------------------------------------------
 local DEFAULT_SPEED = 16
 local DEFAULT_JUMP = 50
-local AIM_MAX_DISTANCE = 80 -- hasta dónde busca objetivos la mirilla
+local AIM_MAX_DISTANCE = 140
+local AIM_SNAP_ALPHA = 1.0
 
 local ACCENT    = Color3.fromRGB(0, 200, 255)
 local BG        = Color3.fromRGB(22, 22, 32)
@@ -42,27 +33,36 @@ local LOCK_RED  = Color3.fromRGB(255, 60, 60)
 local WHITE     = Color3.new(1, 1, 1)
 
 local state = {
-	speedOn = false, speed = 32,
-	jumpOn  = false, jump  = 100,
+	speedOn = false, speed = 36,
+	jumpOn  = false, jump  = 140,
 	aimOn   = false,
+	aimMode = "Cercano",
+	autoFireOnTap = true,
+	homeCFrame = nil,
+	returnOnEgg = true,
+	watchingEgg = false,
 }
 
 --------------------------------------------------------------------
--- Personaje
+-- Personaje y punto de inicio
 --------------------------------------------------------------------
 local humanoid
 local conns = {}
 
 local function rootPart()
 	local c = player.Character
-	return c and c:FindFirstChild("HumanoidRootPart")
+	return c and (c:FindFirstChild("HumanoidRootPart") or c.PrimaryPart)
 end
 
 local function apply()
 	if not humanoid or not humanoid.Parent then return end
 	humanoid.WalkSpeed = state.speedOn and state.speed or DEFAULT_SPEED
 	humanoid.UseJumpPower = true
-	humanoid.JumpPower = state.jumpOn and state.jump or DEFAULT_JUMP
+	local targetJump = state.jumpOn and state.jump or DEFAULT_JUMP
+	humanoid.JumpPower = targetJump
+	pcall(function()
+		humanoid.JumpHeight = state.jumpOn and math.clamp(state.jump * 0.15, 7.2, 120) or 7.2
+	end)
 end
 
 local function hookHumanoid(hum)
@@ -83,6 +83,29 @@ local function onCharacter(char)
 end
 player.CharacterAdded:Connect(onCharacter)
 if player.Character then task.spawn(onCharacter, player.Character) end
+
+local function teleportCFrame(cf)
+	local root = rootPart()
+	if not root or not cf then return end
+	root.CFrame = cf
+	root.AssemblyLinearVelocity = Vector3.zero
+end
+
+local function saveHomePoint()
+	local root = rootPart()
+	if root then
+		state.homeCFrame = root.CFrame
+		return true
+	end
+	return false
+end
+
+local function returnToHome()
+	if not state.homeCFrame then return false end
+	teleportCFrame(state.homeCFrame)
+	state.watchingEgg = false
+	return true
+end
 
 --------------------------------------------------------------------
 -- Helpers de UI
@@ -109,7 +132,7 @@ local function button(props, parent)
 	local b = make("TextButton", {
 		BackgroundColor3 = BTN_BG,
 		Font = Enum.Font.GothamBold,
-		TextSize = 15,
+		TextSize = 14,
 		TextColor3 = WHITE,
 		AutoButtonColor = true,
 	}, parent)
@@ -133,6 +156,9 @@ end
 --------------------------------------------------------------------
 -- ScreenGui
 --------------------------------------------------------------------
+local oldGui = playerGui:FindFirstChild("MenuHabilidades")
+if oldGui then oldGui:Destroy() end
+
 local gui = make("ScreenGui", {
 	Name = "MenuHabilidades",
 	ResetOnSpawn = false,
@@ -141,10 +167,7 @@ local gui = make("ScreenGui", {
 	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 }, playerGui)
 
---------------------------------------------------------------------
--- Menú principal
---------------------------------------------------------------------
-local MAIN_W, MAIN_H = 260, 318
+local MAIN_W, MAIN_H = 264, 356
 
 local main = make("Frame", {
 	Name = "Menu",
@@ -170,7 +193,6 @@ label({
 	TextSize = 18,
 }, titleBar)
 
--- Único botón de la barra: minimizar
 local minBtn = button({
 	Size = UDim2.fromOffset(32, 32),
 	AnchorPoint = Vector2.new(1, 0.5),
@@ -179,7 +201,6 @@ local minBtn = button({
 	TextSize = 22,
 }, titleBar)
 
--- Dos vistas dentro del menú: habilidades y lista de huevos
 local viewMain = make("Frame", {
 	Size = UDim2.new(1, 0, 1, -40),
 	Position = UDim2.fromOffset(0, 40),
@@ -259,29 +280,56 @@ local function makeValueRow(y, labelText, valueKey, onKey, step, minV, maxV)
 	refresh()
 end
 
-makeValueRow(6,  "🏃 Velocidad", "speed", "speedOn", 4,  0, 500)
-makeValueRow(88, "🦘 Salto",     "jump",  "jumpOn",  10, 0, 500)
+makeValueRow(6,  "🏃 Velocidad", "speed", "speedOn", 6,  0, 500)
+makeValueRow(88, "🦘 Salto",     "jump",  "jumpOn",  20, 0, 600)
 
--- Fila: mirilla
+-- Fila: puntito de apuntado
 local aimRow = make("Frame", {
-	Size = UDim2.new(1, -20, 0, 40),
+	Size = UDim2.new(1, -20, 0, 74),
 	Position = UDim2.fromOffset(10, 170),
 	BackgroundColor3 = ROW_BG,
 }, viewMain)
 corner(aimRow)
-label({ Size = UDim2.new(1, -90, 1, 0), Position = UDim2.fromOffset(10, 0), Text = "🎯 Mirilla" }, aimRow)
+label({ Size = UDim2.new(1, -90, 0, 30), Position = UDim2.fromOffset(10, 4), Text = "🎯 Puntito Aim" }, aimRow)
+
 local aimToggle = button({
 	Size = UDim2.fromOffset(64, 26),
-	AnchorPoint = Vector2.new(1, 0.5),
-	Position = UDim2.new(1, -8, 0.5, 0),
+	AnchorPoint = Vector2.new(1, 0),
+	Position = UDim2.new(1, -8, 0, 6),
 	TextSize = 14,
 }, aimRow)
+
+local modeBtn = button({
+	Size = UDim2.new(0.5, -14, 0, 28),
+	Position = UDim2.fromOffset(10, 38),
+	TextSize = 12,
+}, aimRow)
+
+local fireBtn = button({
+	Size = UDim2.new(0.5, -14, 0, 28),
+	AnchorPoint = Vector2.new(1, 0),
+	Position = UDim2.new(1, -10, 0, 38),
+	TextSize = 12,
+}, aimRow)
+
 local function refreshAim()
 	aimToggle.Text = state.aimOn and "ON" or "OFF"
 	aimToggle.BackgroundColor3 = state.aimOn and ON_COLOR or OFF_COLOR
+	modeBtn.Text = state.aimMode == "Cercano" and "Modo: Cercano" or "Modo: Al tocar"
+	fireBtn.Text = state.autoFireOnTap and "AutoDisparo: ON" or "AutoDisparo: OFF"
+	fireBtn.BackgroundColor3 = state.autoFireOnTap and ON_COLOR or BTN_BG
 end
+
 aimToggle.Activated:Connect(function()
 	state.aimOn = not state.aimOn
+	refreshAim()
+end)
+modeBtn.Activated:Connect(function()
+	state.aimMode = state.aimMode == "Cercano" and "AlDisparar" or "Cercano"
+	refreshAim()
+end)
+fireBtn.Activated:Connect(function()
+	state.autoFireOnTap = not state.autoFireOnTap
 	refreshAim()
 end)
 refreshAim()
@@ -289,27 +337,81 @@ refreshAim()
 -- Fila: abrir lista de huevos
 local eggsBtn = button({
 	Size = UDim2.new(1, -20, 0, 40),
-	Position = UDim2.fromOffset(10, 218),
+	Position = UDim2.fromOffset(10, 254),
 	Text = "🥚 Teletransporte a huevos",
 	BackgroundColor3 = ROW_BG,
 }, viewMain)
 stroke(eggsBtn, ACCENT, 1)
 
 --------------------------------------------------------------------
--- Vista: lista de huevos
+-- Vista: lista de huevos + punto de inicio
 --------------------------------------------------------------------
-local backBtn = button({ Size = UDim2.fromOffset(90, 30), Position = UDim2.fromOffset(10, 4), Text = "← Volver", TextSize = 14 }, viewEggs)
+local backBtn = button({ Size = UDim2.fromOffset(76, 28), Position = UDim2.fromOffset(8, 4), Text = "← Volver", TextSize = 13 }, viewEggs)
 local reloadBtn = button({
-	Size = UDim2.fromOffset(90, 30),
+	Size = UDim2.fromOffset(78, 28),
 	AnchorPoint = Vector2.new(1, 0),
-	Position = UDim2.new(1, -10, 0, 4),
+	Position = UDim2.new(1, -8, 0, 4),
 	Text = "↻ Buscar",
-	TextSize = 14,
+	TextSize = 13,
 }, viewEggs)
 
+local homeBar = make("Frame", {
+	Size = UDim2.new(1, -16, 0, 30),
+	Position = UDim2.fromOffset(8, 36),
+	BackgroundColor3 = ROW_BG,
+}, viewEggs)
+corner(homeBar, UDim.new(0, 8))
+
+local saveHomeBtn = button({
+	Size = UDim2.new(0.42, -4, 1, -4),
+	Position = UDim2.fromOffset(2, 2),
+	Text = "📍 Guardar",
+	TextSize = 12,
+}, homeBar)
+
+local goHomeBtn = button({
+	Size = UDim2.new(0.30, -4, 1, -4),
+	Position = UDim2.new(0.42, 2, 0, 2),
+	Text = "↩ Inicio",
+	TextSize = 12,
+}, homeBar)
+
+local autoReturnBtn = button({
+	Size = UDim2.new(0.28, -4, 1, -4),
+	AnchorPoint = Vector2.new(1, 0),
+	Position = UDim2.new(1, -2, 0, 2),
+	TextSize = 11,
+}, homeBar)
+
+local function refreshHomeUI()
+	saveHomeBtn.BackgroundColor3 = state.homeCFrame and ACCENT or BTN_BG
+	saveHomeBtn.TextColor3 = state.homeCFrame and BG or WHITE
+	autoReturnBtn.Text = state.returnOnEgg and "Auto↩: ON" or "Auto↩: OFF"
+	autoReturnBtn.BackgroundColor3 = state.returnOnEgg and ON_COLOR or OFF_COLOR
+end
+
+saveHomeBtn.Activated:Connect(function()
+	if saveHomePoint() then
+		refreshHomeUI()
+	end
+end)
+
+goHomeBtn.Activated:Connect(function()
+	returnToHome()
+end)
+
+autoReturnBtn.Activated:Connect(function()
+	state.returnOnEgg = not state.returnOnEgg
+	if not state.returnOnEgg then
+		state.watchingEgg = false
+	end
+	refreshHomeUI()
+end)
+refreshHomeUI()
+
 local list = make("ScrollingFrame", {
-	Size = UDim2.new(1, -20, 1, -48),
-	Position = UDim2.fromOffset(10, 40),
+	Size = UDim2.new(1, -20, 1, -74),
+	Position = UDim2.fromOffset(10, 70),
 	BackgroundTransparency = 1,
 	BorderSizePixel = 0,
 	ScrollBarThickness = 4,
@@ -319,87 +421,255 @@ local list = make("ScrollingFrame", {
 }, viewEggs)
 make("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, list)
 
-local function rarityInfo(part)
-	local idx = part:GetAttribute("Rarity")
-	local r = Config and Config.Rarities and idx and Config.Rarities[idx]
-	if r then return r.name, r.color, idx end
-	return part.Name, WHITE, idx or 0
-end
-
--- Tamaño y mutación, leídos del cartel del huevo
-local function eggSubtitle(part)
-	local info = part:FindFirstChild("Info")
-	if not info then return nil end
-	local texts = {}
-	for _, d in ipairs(info:GetDescendants()) do
-		if d:IsA("TextLabel") then table.insert(texts, d.Text) end
+local function getTargetCFrame(obj)
+	if obj:IsA("BasePart") then
+		return obj.CFrame
+	elseif obj:IsA("Model") then
+		return obj:GetPivot()
 	end
-	return texts[2]
+	return nil
 end
 
-local function teleportTo(part)
+local function collectLabels(obj)
+	local texts = {}
+	local scope = obj:FindFirstChild("Info") or obj
+	for _, d in ipairs(scope:GetDescendants()) do
+		if d:IsA("TextLabel") and d.Text ~= "" then
+			local clean = string.gsub(d.Text, "^%s*(.-)%s*$", "%1")
+			if clean ~= "" and not table.find(texts, clean) then
+				table.insert(texts, clean)
+			end
+		end
+	end
+	return texts
+end
+
+local function eggDisplayInfo(obj, index)
+	local labels = collectLabels(obj)
+	local attrName = obj:GetAttribute("EggName") or obj:GetAttribute("Type") or obj:GetAttribute("Class")
+	local idx = obj:GetAttribute("Rarity")
+	local rarityEntry = Config and Config.Rarities and idx and Config.Rarities[idx]
+
+	local title
+	if rarityEntry and rarityEntry.name then
+		title = rarityEntry.name
+	elseif typeof(attrName) == "string" and attrName ~= "" then
+		title = attrName
+	elseif labels[1] and string.lower(labels[1]) ~= "huevo" and string.lower(labels[1]) ~= "egg" then
+		title = labels[1]
+	elseif obj.Parent and obj.Parent ~= workspace and not string.find(string.lower(obj.Parent.Name), "egg") and not string.find(string.lower(obj.Parent.Name), "huevo") then
+		title = obj.Parent.Name
+	elseif string.lower(obj.Name) ~= "huevo" and string.lower(obj.Name) ~= "egg" and string.lower(obj.Name) ~= "part" then
+		title = obj.Name
+	else
+		title = "Huevo #" .. tostring(index)
+	end
+
+	local lowerTitle = string.lower(title)
+	if not string.find(lowerTitle, "^huevo") and not string.find(lowerTitle, "^egg") then
+		title = "Huevo " .. title
+	end
+
+	local color = (rarityEntry and rarityEntry.color) or WHITE
+	local habitat = obj:GetAttribute("Habitat")
+	local sub = labels[2] or (labels[1] ~= title and labels[1]) or ""
+	if habitat then
+		sub = (sub ~= "" and (sub .. "  ·  ") or "") .. "Hábitat " .. tostring(habitat)
+	end
+	if sub == "" then
+		sub = obj.Name .. "  ·  Tocar para ir"
+	end
+
+	return title, color, sub, (typeof(idx) == "number" and idx or 0)
+end
+
+local function looksLikeEggInstance(inst)
+	local lower = string.lower(inst.Name)
+	if string.find(lower, "egg") or string.find(lower, "huevo") then
+		return true
+	end
+	for attrName, _ in pairs(inst:GetAttributes()) do
+		local aLower = string.lower(attrName)
+		if string.find(aLower, "egg") or string.find(aLower, "huevo") then
+			return true
+		end
+	end
+	return false
+end
+
+local function beginEggReturnWatch(eggObj)
+	if not state.returnOnEgg then return end
+	state.watchingEgg = true
+
+	local startTick = os.clock()
+	local backpack = player:FindFirstChildOfClass("Backpack")
+	local initialTools = {}
+
+	local function snapshotTools(container)
+		if not container then return end
+		for _, item in ipairs(container:GetChildren()) do
+			if item:IsA("Tool") then
+				initialTools[item] = true
+			end
+		end
+	end
+	snapshotTools(backpack)
+	snapshotTools(player.Character)
+
+	local function hasNewEggTool()
+		for _, container in ipairs({ backpack, player.Character }) do
+			if container then
+				for _, item in ipairs(container:GetChildren()) do
+					if item:IsA("Tool") and not initialTools[item] and looksLikeEggInstance(item) then
+						return true
+					end
+				end
+			end
+		end
+		return false
+	end
+
+	local function hasEggAttributeOrValue()
+		local char = player.Character
+		if char then
+			for attrName, attrVal in pairs(char:GetAttributes()) do
+				local l = string.lower(attrName)
+				if (string.find(l, "egg") or string.find(l, "huevo")) and attrVal then
+					return true
+				end
+			end
+		end
+		return false
+	end
+
+	task.spawn(function()
+		while state.watchingEgg and state.returnOnEgg and (os.clock() - startTick) < 25 do
+			task.wait(0.25)
+			if not state.watchingEgg or not state.returnOnEgg then break end
+
+			local eggGone = (not eggObj or not eggObj.Parent or not eggObj:IsDescendantOf(workspace))
+			if hasNewEggTool() or hasEggAttributeOrValue() or (eggGone and (os.clock() - startTick) > 0.8) then
+				returnToHome()
+				break
+			end
+		end
+		state.watchingEgg = false
+	end)
+end
+
+local function teleportTo(obj)
 	local root = rootPart()
-	if not root or not part.Parent then return end
-	local side = part.Size.X / 2 + 4
-	local pos = part.Position + Vector3.new(side, -part.Size.Y / 2 + 3, 0)
-	root.CFrame = CFrame.lookAt(pos, Vector3.new(part.Position.X, pos.Y, part.Position.Z))
-	root.AssemblyLinearVelocity = Vector3.zero
+	local cf = getTargetCFrame(obj)
+	if not root or not cf or not obj.Parent then return end
+
+	if not state.homeCFrame then
+		state.homeCFrame = root.CFrame
+		refreshHomeUI()
+	end
+
+	local pos = cf.Position + Vector3.new(4, 3, 0)
+	teleportCFrame(CFrame.lookAt(pos, Vector3.new(cf.Position.X, pos.Y, cf.Position.Z)))
+	beginEggReturnWatch(obj)
+end
+
+local function findEggsInWorkspace()
+	local results = {}
+	local seen = {}
+
+	local function addCandidate(inst)
+		if seen[inst] then return end
+		if inst:IsA("BasePart") or inst:IsA("Model") then
+			if getTargetCFrame(inst) then
+				seen[inst] = true
+				table.insert(results, inst)
+			end
+		end
+	end
+
+	for _, folderName in ipairs({ "Eggs", "Egg", "Huevos", "Huevo", "SpawnedEggs", "EggSpawns" }) do
+		local folder = workspace:FindFirstChild(folderName)
+		if folder then
+			for _, child in ipairs(folder:GetChildren()) do
+				addCandidate(child)
+			end
+		end
+	end
+
+	if #results == 0 then
+		for _, desc in ipairs(workspace:GetDescendants()) do
+			local lower = string.lower(desc.Name)
+			if string.find(lower, "egg") or string.find(lower, "huevo") or desc:GetAttribute("Rarity") ~= nil then
+				if desc:IsA("BasePart") or desc:IsA("Model") then
+					addCandidate(desc)
+				elseif desc.Parent and (desc.Parent:IsA("BasePart") or desc.Parent:IsA("Model")) then
+					addCandidate(desc.Parent)
+				end
+			end
+		end
+	end
+
+	return results
 end
 
 local function fillEggs()
 	for _, c in ipairs(list:GetChildren()) do
 		if c:IsA("GuiObject") then c:Destroy() end
 	end
-	local folder = workspace:FindFirstChild("Eggs")
-	local eggs = {}
-	if folder then
-		for _, p in ipairs(folder:GetChildren()) do
-			if p:IsA("BasePart") then table.insert(eggs, p) end
-		end
-	end
-	-- Los de mejor clase primero
-	table.sort(eggs, function(a, b)
-		return (a:GetAttribute("Rarity") or 0) > (b:GetAttribute("Rarity") or 0)
-	end)
 
-	if #eggs == 0 then
-		label({ Size = UDim2.new(1, 0, 0, 40), Text = "No hay huevos en el mapa.", TextXAlignment = Enum.TextXAlignment.Center }, list)
+	local rawEggs = findEggsInWorkspace()
+	if #rawEggs == 0 then
+		label({
+			Size = UDim2.new(1, 0, 0, 50),
+			Text = "No se detectaron huevos en el mapa.",
+			TextWrapped = true,
+			TextXAlignment = Enum.TextXAlignment.Center,
+		}, list)
 		return
 	end
 
-	for i, egg in ipairs(eggs) do
-		local name, color = rarityInfo(egg)
-		local habitat = egg:GetAttribute("Habitat")
-		local sub = eggSubtitle(egg) or (egg.Name == "HuevoSuelto" and "Huevo suelto" or "")
+	local entries = {}
+	for i, egg in ipairs(rawEggs) do
+		local title, color, sub, rarityRank = eggDisplayInfo(egg, i)
+		table.insert(entries, { obj = egg, title = title, color = color, sub = sub, rank = rarityRank })
+	end
+
+	table.sort(entries, function(a, b)
+		if a.rank ~= b.rank then return a.rank > b.rank end
+		return a.title < b.title
+	end)
+
+	for i, itemData in ipairs(entries) do
 		local item = button({
 			Size = UDim2.new(1, -6, 0, 46),
 			BackgroundColor3 = ROW_BG,
 			Text = "",
 			LayoutOrder = i,
 		}, list)
-		stroke(item, color, 1.5)
+		stroke(item, itemData.color, 1.5)
 		label({
 			Size = UDim2.new(1, -16, 0, 22),
 			Position = UDim2.fromOffset(8, 3),
-			Text = "Huevo " .. name,
+			Text = itemData.title,
 			Font = Enum.Font.GothamBold,
-			TextColor3 = color,
+			TextColor3 = itemData.color,
+			TextTruncate = Enum.TextTruncate.AtEnd,
 		}, item)
 		label({
 			Size = UDim2.new(1, -16, 0, 18),
 			Position = UDim2.fromOffset(8, 24),
-			Text = sub .. (habitat and ("  ·  Hábitat " .. habitat) or ""),
+			Text = itemData.sub,
 			TextSize = 12,
 			TextColor3 = Color3.fromRGB(190, 190, 210),
 			TextTruncate = Enum.TextTruncate.AtEnd,
 		}, item)
-		item.Activated:Connect(function() teleportTo(egg) end)
+		item.Activated:Connect(function() teleportTo(itemData.obj) end)
 	end
 end
 
 eggsBtn.Activated:Connect(function()
 	viewMain.Visible = false
 	viewEggs.Visible = true
+	refreshHomeUI()
 	fillEggs()
 end)
 backBtn.Activated:Connect(function()
@@ -409,16 +679,17 @@ end)
 reloadBtn.Activated:Connect(fillEggs)
 
 --------------------------------------------------------------------
--- Mirilla con auto apuntado
+-- Puntito redondo de apuntado rápido + enganche de cámara
 --------------------------------------------------------------------
 local reticle = make("Frame", {
-	Size = UDim2.fromOffset(46, 46),
+	Size = UDim2.fromOffset(14, 14),
 	AnchorPoint = Vector2.new(0.5, 0.5),
 	BackgroundTransparency = 1,
 	Visible = false,
 }, gui)
 corner(reticle, UDim.new(1, 0))
-local reticleStroke = stroke(reticle, LOCK_RED, 2.5)
+local reticleStroke = stroke(reticle, LOCK_RED, 1.5)
+
 local dot = make("Frame", {
 	Size = UDim2.fromOffset(6, 6),
 	AnchorPoint = Vector2.new(0.5, 0.5),
@@ -426,52 +697,94 @@ local dot = make("Frame", {
 	BackgroundColor3 = LOCK_RED,
 }, reticle)
 corner(dot, UDim.new(1, 0))
+
 local reticleText = label({
-	Size = UDim2.fromOffset(160, 18),
+	Size = UDim2.fromOffset(140, 16),
 	AnchorPoint = Vector2.new(0.5, 0),
-	Position = UDim2.new(0.5, 0, 1, 4),
-	TextSize = 12,
+	Position = UDim2.new(0.5, 0, 1, 3),
+	TextSize = 11,
 	Font = Enum.Font.GothamBold,
 	TextXAlignment = Enum.TextXAlignment.Center,
-	TextStrokeTransparency = 0.3,
+	TextStrokeTransparency = 0.25,
 }, reticle)
+
+local isEngaging = false
+local lastAutoFire = 0
+local rayParams = RaycastParams.new()
+rayParams.FilterType = Enum.RaycastFilterType.Exclude
+
+UIS.InputBegan:Connect(function(input, processed)
+	if processed then return end
+	local t = input.UserInputType
+	if t == Enum.UserInputType.MouseButton1 or t == Enum.UserInputType.Touch then
+		isEngaging = true
+	end
+end)
+
+UIS.InputEnded:Connect(function(input)
+	local t = input.UserInputType
+	if t == Enum.UserInputType.MouseButton1 or t == Enum.UserInputType.Touch then
+		isEngaging = false
+	end
+end)
 
 local function equippedWeapon()
 	local c = player.Character
 	if not c then return nil end
 	for _, t in ipairs(c:GetChildren()) do
-		if t:IsA("Tool") and t:GetAttribute("WeaponIndex") then return t end
+		if t:IsA("Tool") then
+			return t
+		end
 	end
 	return nil
 end
 
 local function weaponRange(tool)
 	local i = tool:GetAttribute("WeaponIndex")
-	local w = Config and Config.Weapons and Config.Weapons[i]
-	return w and w.range or 10
+	local w = Config and Config.Weapons and i and Config.Weapons[i]
+	return (w and w.range) or 45
 end
 
--- Jugadores vivos y jefes (carpeta "Jefes")
+local function isVisibleFrom(originPos, targetPart, ignoreList)
+	rayParams.FilterDescendantsInstances = ignoreList
+	local dir = targetPart.Position - originPos
+	local res = workspace:Raycast(originPos, dir, rayParams)
+	return res == nil or res.Instance:IsDescendantOf(targetPart.Parent)
+end
+
 local function candidates()
 	local out = {}
+	local ignore = { player.Character }
+
 	for _, p in ipairs(Players:GetPlayers()) do
 		if p ~= player then
 			local c = p.Character
-			local r = c and c:FindFirstChild("HumanoidRootPart")
+			local r = c and (c:FindFirstChild("HumanoidRootPart") or c.PrimaryPart)
 			local h = c and c:FindFirstChildOfClass("Humanoid")
 			if r and h and h.Health > 0 then
-				table.insert(out, { root = r, name = p.DisplayName })
+				table.insert(ignore, c)
+				table.insert(out, { root = r, aimPart = c:FindFirstChild("UpperTorso") or c:FindFirstChild("Head") or r, name = p.DisplayName })
 			end
 		end
 	end
-	local jefes = workspace:FindFirstChild("Jefes")
-	if jefes then
-		for _, m in ipairs(jefes:GetChildren()) do
-			local r = m:FindFirstChild("HumanoidRootPart")
-			if r then table.insert(out, { root = r, name = "Jefe" }) end
+
+	for _, folderName in ipairs({ "Jefes", "Bosses", "Enemies", "NPCs" }) do
+		local folder = workspace:FindFirstChild(folderName)
+		if folder then
+			for _, m in ipairs(folder:GetChildren()) do
+				local r = m:IsA("Model") and (m:FindFirstChild("HumanoidRootPart") or m.PrimaryPart)
+					or (m:IsA("BasePart") and m)
+				local h = m:IsA("Model") and m:FindFirstChildOfClass("Humanoid")
+				if r and (not h or h.Health > 0) then
+					table.insert(ignore, m)
+					local aimP = m:IsA("Model") and (m:FindFirstChild("UpperTorso") or m:FindFirstChild("Head") or r) or r
+					table.insert(out, { root = r, aimPart = aimP, name = m.Name })
+				end
+			end
 		end
 	end
-	return out
+
+	return out, ignore
 end
 
 local autoRotateOff = false
@@ -491,39 +804,65 @@ RunService.RenderStepped:Connect(function()
 		return
 	end
 
-	-- El más cercano
-	local best, bestDist
-	for _, c in ipairs(candidates()) do
+	if state.aimMode == "AlDisparar" and not isEngaging then
+		releaseAim()
+		return
+	end
+
+	local listCandidates, ignore = candidates()
+	local best, bestDist, bestScore
+
+	for _, c in ipairs(listCandidates) do
 		local d = (c.root.Position - root.Position).Magnitude
-		if d <= AIM_MAX_DISTANCE and (not bestDist or d < bestDist) then
-			best, bestDist = c, d
+		if d <= AIM_MAX_DISTANCE then
+			local visible = isVisibleFrom(root.Position + Vector3.new(0, 1.5, 0), c.aimPart, ignore)
+			local score = d - (visible and 22 or 0)
+			if not bestScore or score < bestScore then
+				best, bestDist, bestScore = c, d, score
+			end
 		end
 	end
+
 	if not best then
 		releaseAim()
 		return
 	end
 
-	-- El personaje mira al objetivo (las armas golpean hacia donde miras)
 	if not autoRotateOff then
 		humanoid.AutoRotate = false
 		autoRotateOff = true
 	end
-	local tp = best.root.Position
-	root.CFrame = CFrame.lookAt(root.Position, Vector3.new(tp.X, root.Position.Y, tp.Z))
 
-	-- Mirilla sobre el objetivo: roja si está a tu alcance, blanca si no
+	local tp = best.aimPart.Position
+	local desiredRootCF = CFrame.lookAt(root.Position, Vector3.new(tp.X, root.Position.Y, tp.Z))
+	root.CFrame = AIM_SNAP_ALPHA >= 1 and desiredRootCF or root.CFrame:Lerp(desiredRootCF, AIM_SNAP_ALPHA)
+
 	local cam = workspace.CurrentCamera
-	local screen, onScreen = cam:WorldToViewportPoint(tp)
-	reticle.Visible = onScreen
-	if onScreen then
-		reticle.Position = UDim2.fromOffset(screen.X, screen.Y)
-		local inRange = bestDist <= weaponRange(tool)
-		local col = inRange and LOCK_RED or WHITE
-		reticleStroke.Color = col
-		dot.BackgroundColor3 = col
-		reticleText.TextColor3 = col
-		reticleText.Text = best.name .. "  " .. math.floor(bestDist) .. " m"
+	if cam then
+		local desiredCamCF = CFrame.lookAt(cam.CFrame.Position, tp)
+		cam.CFrame = AIM_SNAP_ALPHA >= 1 and desiredCamCF or cam.CFrame:Lerp(desiredCamCF, AIM_SNAP_ALPHA)
+
+		local screen, onScreen = cam:WorldToViewportPoint(tp)
+		reticle.Visible = onScreen
+		if onScreen then
+			reticle.Position = UDim2.fromOffset(screen.X, screen.Y)
+			local inRange = bestDist <= weaponRange(tool)
+			local col = inRange and LOCK_RED or WHITE
+			reticleStroke.Color = col
+			dot.BackgroundColor3 = col
+			reticleText.TextColor3 = col
+			reticleText.Text = best.name .. "  " .. math.floor(bestDist) .. "m"
+		end
+	end
+
+	if state.autoFireOnTap and isEngaging and bestDist <= weaponRange(tool) then
+		local now = os.clock()
+		if now - lastAutoFire >= 0.06 then
+			lastAutoFire = now
+			pcall(function()
+				tool:Activate()
+			end)
+		end
 	end
 end)
 
