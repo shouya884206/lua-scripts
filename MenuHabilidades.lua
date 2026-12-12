@@ -1,8 +1,7 @@
 -- MenuHabilidades.lua
--- Modo universal para juegos de disparos (1P y 3P):
--- * Prioridad de cámara tardía para evitar que el juego pise el giro
--- * Detección amplia de jugadores y NPCs/enemigos con Humanoid
--- * Puntito de apuntado + selector de pegado (Fuerte / Suave)
+-- Actualizado: apunta exclusivamente a la cabeza (Head) de objetivos válidos
+-- * Puntito de apuntado en pantalla sobre la cabeza
+-- * Mantiene velocidad, salto, modos Cercano/Al tocar, Fuerte/Suave y huevos con regreso a inicio
 
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
@@ -24,7 +23,7 @@ end)
 local DEFAULT_SPEED = 16
 local DEFAULT_JUMP = 50
 local AIM_MAX_DISTANCE = 220
-local BIND_NAME = "MenuHabilidades_UniversalAim"
+local BIND_NAME = "MenuHabilidades_HeadAim"
 
 local ACCENT    = Color3.fromRGB(0, 200, 255)
 local BG        = Color3.fromRGB(22, 22, 32)
@@ -287,14 +286,14 @@ end
 makeValueRow(6,  "🏃 Velocidad", "speed", "speedOn", 6,  0, 500)
 makeValueRow(88, "🦘 Salto",     "jump",  "jumpOn",  20, 0, 600)
 
--- Fila: puntito universal
+-- Fila: puntito solo a la cabeza
 local aimRow = make("Frame", {
 	Size = UDim2.new(1, -20, 0, 86),
 	Position = UDim2.fromOffset(10, 170),
 	BackgroundColor3 = ROW_BG,
 }, viewMain)
 corner(aimRow)
-label({ Size = UDim2.new(1, -90, 0, 28), Position = UDim2.fromOffset(10, 4), Text = "🎯 Aim Universal" }, aimRow)
+label({ Size = UDim2.new(1, -90, 0, 28), Position = UDim2.fromOffset(10, 4), Text = "🎯 Aim Cabeza" }, aimRow)
 
 local aimToggle = button({
 	Size = UDim2.fromOffset(64, 24),
@@ -694,7 +693,7 @@ end)
 reloadBtn.Activated:Connect(fillEggs)
 
 --------------------------------------------------------------------
--- Puntito universal + orientación con prioridad tardía
+-- Puntito de apuntado exclusivo a la cabeza (Head)
 --------------------------------------------------------------------
 local reticle = make("Frame", {
 	Size = UDim2.fromOffset(12, 12),
@@ -715,7 +714,7 @@ local dot = make("Frame", {
 corner(dot, UDim.new(1, 0))
 
 local reticleText = label({
-	Size = UDim2.fromOffset(150, 16),
+	Size = UDim2.fromOffset(160, 16),
 	AnchorPoint = Vector2.new(0.5, 0),
 	Position = UDim2.new(0.5, 0, 1, 3),
 	TextSize = 11,
@@ -762,11 +761,11 @@ local function weaponRange(tool)
 	return (w and w.range) or AIM_MAX_DISTANCE
 end
 
-local function isVisibleFrom(originPos, targetPart, ignoreList)
+local function isHeadVisibleFrom(originPos, headPart, ignoreList)
 	rayParams.FilterDescendantsInstances = ignoreList
-	local dir = targetPart.Position - originPos
+	local dir = headPart.Position - originPos
 	local res = workspace:Raycast(originPos, dir, rayParams)
-	return res == nil or res.Instance:IsDescendantOf(targetPart.Parent)
+	return res == nil or res.Instance:IsDescendantOf(headPart.Parent)
 end
 
 local function isSameTeam(otherPlayer)
@@ -774,7 +773,7 @@ local function isSameTeam(otherPlayer)
 	return player.Team == otherPlayer.Team
 end
 
-local function candidates()
+local function headCandidates()
 	local out = {}
 	local ignore = { player.Character }
 	local seenModels = {}
@@ -784,12 +783,13 @@ local function candidates()
 			local c = p.Character
 			local r = c and (c:FindFirstChild("HumanoidRootPart") or c.PrimaryPart)
 			local h = c and c:FindFirstChildOfClass("Humanoid")
-			if r and h and h.Health > 0 then
+			local head = c and c:FindFirstChild("Head")
+			if r and h and h.Health > 0 and head and head:IsA("BasePart") then
 				seenModels[c] = true
 				table.insert(ignore, c)
 				table.insert(out, {
 					root = r,
-					aimPart = c:FindFirstChild("Head") or c:FindFirstChild("UpperTorso") or r,
+					head = head,
 					name = p.DisplayName,
 				})
 			end
@@ -800,15 +800,18 @@ local function candidates()
 		local folder = workspace:FindFirstChild(folderName)
 		if folder then
 			for _, m in ipairs(folder:GetChildren()) do
-				if not seenModels[m] then
-					local r = m:IsA("Model") and (m:FindFirstChild("HumanoidRootPart") or m.PrimaryPart)
-						or (m:IsA("BasePart") and m)
-					local h = m:IsA("Model") and m:FindFirstChildOfClass("Humanoid")
-					if r and (not h or h.Health > 0) then
+				if not seenModels[m] and m:IsA("Model") then
+					local r = m:FindFirstChild("HumanoidRootPart") or m.PrimaryPart
+					local h = m:FindFirstChildOfClass("Humanoid")
+					local head = m:FindFirstChild("Head")
+					if r and (not h or h.Health > 0) and head and head:IsA("BasePart") then
 						seenModels[m] = true
 						table.insert(ignore, m)
-						local aimP = m:IsA("Model") and (m:FindFirstChild("Head") or m:FindFirstChild("UpperTorso") or r) or r
-						table.insert(out, { root = r, aimPart = aimP, name = m.Name })
+						table.insert(out, {
+							root = r,
+							head = head,
+							name = m.Name,
+						})
 					end
 				end
 			end
@@ -827,7 +830,7 @@ local function releaseAim()
 	autoRotateOff = false
 end
 
-local function updateUniversalAim()
+local function updateHeadAim()
 	local c = player.Character
 	local tool = equippedWeapon()
 	local root = rootPart()
@@ -843,13 +846,13 @@ local function updateUniversalAim()
 
 	local cam = workspace.CurrentCamera
 	local originPos = (cam and cam.CFrame.Position) or (root.Position + Vector3.new(0, 1.5, 0))
-	local listCandidates, ignore = candidates()
+	local listCandidates, ignore = headCandidates()
 	local best, bestDist, bestScore
 
 	for _, obj in ipairs(listCandidates) do
-		local d = (obj.root.Position - root.Position).Magnitude
+		local d = (obj.head.Position - root.Position).Magnitude
 		if d <= AIM_MAX_DISTANCE then
-			local visible = isVisibleFrom(originPos, obj.aimPart, ignore)
+			local visible = isHeadVisibleFrom(originPos, obj.head, ignore)
 			local score = d - (visible and 24 or 0)
 			if not bestScore or score < bestScore then
 				best, bestDist, bestScore = obj, d, score
@@ -867,13 +870,13 @@ local function updateUniversalAim()
 		autoRotateOff = true
 	end
 
+	local headPos = best.head.Position
 	local alpha = state.strongLock and 1.0 or 0.45
-	local tp = best.aimPart.Position
-	local desiredRootCF = CFrame.lookAt(root.Position, Vector3.new(tp.X, root.Position.Y, tp.Z))
+	local desiredRootCF = CFrame.lookAt(root.Position, Vector3.new(headPos.X, root.Position.Y, headPos.Z))
 	root.CFrame = alpha >= 1 and desiredRootCF or root.CFrame:Lerp(desiredRootCF, alpha)
 
 	if cam then
-		local desiredCamCF = CFrame.lookAt(cam.CFrame.Position, tp)
+		local desiredCamCF = CFrame.lookAt(cam.CFrame.Position, headPos)
 		cam.CFrame = alpha >= 1 and desiredCamCF or cam.CFrame:Lerp(desiredCamCF, alpha)
 
 		reticle.Visible = true
@@ -883,7 +886,7 @@ local function updateUniversalAim()
 		reticleStroke.Color = col
 		dot.BackgroundColor3 = col
 		reticleText.TextColor3 = col
-		reticleText.Text = best.name .. "  " .. math.floor(bestDist) .. "m"
+		reticleText.Text = "🎯 " .. best.name .. "  " .. math.floor(bestDist) .. "m"
 	end
 
 	if tool and state.autoFireOnTap and isEngaging and bestDist <= weaponRange(tool) then
@@ -898,7 +901,7 @@ local function updateUniversalAim()
 end
 
 pcall(function() RunService:UnbindFromRenderStep(BIND_NAME) end)
-RunService:BindToRenderStep(BIND_NAME, Enum.RenderPriority.Camera.Value + 1, updateUniversalAim)
+RunService:BindToRenderStep(BIND_NAME, Enum.RenderPriority.Camera.Value + 1, updateHeadAim)
 
 --------------------------------------------------------------------
 -- Circulito flotante y arrastre
