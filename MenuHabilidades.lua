@@ -1,7 +1,7 @@
 -- MenuHabilidades.lua
 -- * Velocidad y Salto
--- * Aim con selector Cabeza / Cuerpo + precisión en armas de un disparo + activo en lobby y en partida de duelo
--- * Antenita ON/OFF solo a enemigos + Teletransporte a huevos con regreso a inicio
+-- * Aim táctil/duelo (Cabeza / Cuerpo): referencia de disparo sin mover personaje ni desviar el punto de toque
+-- * Antenita ON/OFF + Teletransporte a huevos con regreso a inicio
 
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
@@ -22,8 +22,9 @@ end)
 --------------------------------------------------------------------
 local DEFAULT_SPEED = 16
 local DEFAULT_JUMP = 50
-local AIM_MAX_DISTANCE = 350
-local CROSSHAIR_LOCK_RADIUS = 72
+local AIM_MAX_DISTANCE = 180
+local ANTENNA_MAX_DISTANCE = 115
+local CROSSHAIR_LOCK_RADIUS = 55
 local BIND_NAME = "MenuHabilidades_PreciseAim"
 
 local ACCENT    = Color3.fromRGB(0, 200, 255)
@@ -42,8 +43,7 @@ local state = {
 	aimOn   = false,
 	aimPart = "Cuerpo", -- "Cabeza" o "Cuerpo"
 	antennaOn = false,
-	strongLock = true,
-	autoFireOnTap = true,
+	strongLock = false,
 	homeCFrame = nil,
 	returnOnEgg = true,
 	watchingEgg = false,
@@ -305,14 +305,14 @@ end
 makeValueRow(6,  "🏃 Velocidad", "speed", "speedOn", 6,  0, 500)
 makeValueRow(84, "🦘 Salto",     "jump",  "jumpOn",  20, 0, 600)
 
--- Fila: Aim Cabeza / Cuerpo + precisión + antenita
+-- Fila: Aim Cabeza / Cuerpo + antenita + fijado
 local aimRow = make("Frame", {
 	Size = UDim2.new(1, -20, 0, 126),
 	Position = UDim2.fromOffset(10, 162),
 	BackgroundColor3 = ROW_BG,
 }, viewMain)
 corner(aimRow)
-label({ Size = UDim2.new(1, -90, 0, 24), Position = UDim2.fromOffset(10, 4), Text = "🎯 Aim Preciso (DUELS)" }, aimRow)
+label({ Size = UDim2.new(1, -90, 0, 24), Position = UDim2.fromOffset(10, 4), Text = "🎯 Aim Toque / Duelo" }, aimRow)
 
 local aimToggle = button({
 	Size = UDim2.fromOffset(64, 24),
@@ -335,33 +335,28 @@ local antennaBtn = button({
 }, aimRow)
 
 local lockBtn = button({
-	Size = UDim2.new(0.5, -12, 0, 24),
+	Size = UDim2.new(1, -20, 0, 24),
 	Position = UDim2.fromOffset(10, 58),
-	TextSize = 11,
-}, aimRow)
-
-local fireBtn = button({
-	Size = UDim2.new(0.5, -12, 0, 24),
-	AnchorPoint = Vector2.new(1, 0),
-	Position = UDim2.new(1, -10, 0, 58),
 	TextSize = 11,
 }, aimRow)
 
 local targetStatusLbl = label({
 	Size = UDim2.new(1, -20, 0, 28),
 	Position = UDim2.fromOffset(10, 88),
-	Text = "Modo: Cuerpo  ·  Listo en lobby y duelos",
+	Text = "Toca donde quieras que vaya la bala · Movilidad libre",
 	TextSize = 11,
 	TextWrapped = true,
 	TextColor3 = Color3.fromRGB(185, 195, 215),
 }, aimRow)
 
 local lockedTarget
+local activeTouchPos = nil
+local isTouchingScreen = false
 
 local function clearLockedTarget()
 	lockedTarget = nil
 	if state.aimOn then
-		targetStatusLbl.Text = "Modo: " .. state.aimPart .. "  ·  Buscando rival..."
+		targetStatusLbl.Text = "Modo: " .. state.aimPart .. " · Toca al rival o pantalla"
 	else
 		targetStatusLbl.Text = "Aim desactivado"
 	end
@@ -373,18 +368,16 @@ local function refreshAim()
 	partBtn.Text = state.aimPart == "Cabeza" and "🎯 Zona: Cabeza" or "🛡️ Zona: Cuerpo"
 	partBtn.BackgroundColor3 = state.aimPart == "Cabeza" and BTN_BG or ACCENT
 	partBtn.TextColor3 = state.aimPart == "Cabeza" and WHITE or BG
-	antennaBtn.Text = state.antennaOn and "📡 Antenita: ON" or "📡 Antenita: OFF"
+	antennaBtn.Text = state.antennaOn and "📡 Antena: ON" or "📡 Antena: OFF"
 	antennaBtn.BackgroundColor3 = state.antennaOn and ON_COLOR or BTN_BG
-	lockBtn.Text = state.strongLock and "Precisión: Alta" or "Precisión: Suave"
-	fireBtn.Text = state.autoFireOnTap and "AutoDisparo: ON" or "AutoDisparo: OFF"
-	fireBtn.BackgroundColor3 = state.autoFireOnTap and ON_COLOR or BTN_BG
+	lockBtn.Text = state.strongLock and "Guía: Firme" or "Guía: Suave"
 end
 
 aimToggle.Activated:Connect(function()
 	state.aimOn = not state.aimOn
 	refreshAim()
 	if state.aimOn then
-		targetStatusLbl.Text = "Modo: " .. state.aimPart .. "  ·  Buscando rival..."
+		targetStatusLbl.Text = "Modo: " .. state.aimPart .. " · Toca al rival o pantalla"
 	else
 		clearLockedTarget()
 	end
@@ -395,7 +388,7 @@ partBtn.Activated:Connect(function()
 	lockedTarget = nil
 	refreshAim()
 	if state.aimOn then
-		targetStatusLbl.Text = "Cambiado a " .. state.aimPart
+		targetStatusLbl.Text = "Zona cambiada a " .. state.aimPart
 	end
 end)
 
@@ -406,11 +399,6 @@ end)
 
 lockBtn.Activated:Connect(function()
 	state.strongLock = not state.strongLock
-	refreshAim()
-end)
-
-fireBtn.Activated:Connect(function()
-	state.autoFireOnTap = not state.autoFireOnTap
 	refreshAim()
 end)
 
@@ -464,838 +452,3 @@ local autoReturnBtn = button({
 	Position = UDim2.new(1, -2, 0, 2),
 	TextSize = 11,
 }, homeBar)
-
-local function refreshHomeUI()
-	saveHomeBtn.BackgroundColor3 = state.homeCFrame and ACCENT or BTN_BG
-	saveHomeBtn.TextColor3 = state.homeCFrame and BG or WHITE
-	autoReturnBtn.Text = state.returnOnEgg and "Auto↩: ON" or "Auto↩: OFF"
-	autoReturnBtn.BackgroundColor3 = state.returnOnEgg and ON_COLOR or OFF_COLOR
-end
-
-saveHomeBtn.Activated:Connect(function()
-	if saveHomePoint() then
-		refreshHomeUI()
-	end
-end)
-
-goHomeBtn.Activated:Connect(function()
-	returnToHome()
-end)
-
-autoReturnBtn.Activated:Connect(function()
-	state.returnOnEgg = not state.returnOnEgg
-	if not state.returnOnEgg then
-		state.watchingEgg = false
-	end
-	refreshHomeUI()
-end)
-refreshHomeUI()
-
-local list = make("ScrollingFrame", {
-	Size = UDim2.new(1, -20, 1, -74),
-	Position = UDim2.fromOffset(10, 70),
-	BackgroundTransparency = 1,
-	BorderSizePixel = 0,
-	ScrollBarThickness = 4,
-	ScrollBarImageColor3 = ACCENT,
-	CanvasSize = UDim2.new(),
-	AutomaticCanvasSize = Enum.AutomaticSize.Y,
-}, viewEggs)
-make("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, list)
-
-local function getTargetCFrame(obj)
-	if obj:IsA("BasePart") then
-		return obj.CFrame
-	elseif obj:IsA("Model") then
-		return obj:GetPivot()
-	end
-	return nil
-end
-
-local function collectLabels(obj)
-	local texts = {}
-	local scope = obj:FindFirstChild("Info") or obj
-	for _, d in ipairs(scope:GetDescendants()) do
-		if d:IsA("TextLabel") and d.Text ~= "" then
-			local clean = string.gsub(d.Text, "^%s*(.-)%s*$", "%1")
-			if clean ~= "" and not table.find(texts, clean) then
-				table.insert(texts, clean)
-			end
-		end
-	end
-	return texts
-end
-
-local function eggDisplayInfo(obj, index)
-	local labels = collectLabels(obj)
-	local attrName = obj:GetAttribute("EggName") or obj:GetAttribute("Type") or obj:GetAttribute("Class")
-	local idx = obj:GetAttribute("Rarity")
-	local rarityEntry = Config and Config.Rarities and idx and Config.Rarities[idx]
-
-	local title
-	if rarityEntry and rarityEntry.name then
-		title = rarityEntry.name
-	elseif typeof(attrName) == "string" and attrName ~= "" then
-		title = attrName
-	elseif labels[1] and string.lower(labels[1]) ~= "huevo" and string.lower(labels[1]) ~= "egg" then
-		title = labels[1]
-	elseif obj.Parent and obj.Parent ~= workspace and not string.find(string.lower(obj.Parent.Name), "egg") and not string.find(string.lower(obj.Parent.Name), "huevo") then
-		title = obj.Parent.Name
-	elseif string.lower(obj.Name) ~= "huevo" and string.lower(obj.Name) ~= "egg" and string.lower(obj.Name) ~= "part" then
-		title = obj.Name
-	else
-		title = "Huevo #" .. tostring(index)
-	end
-
-	local lowerTitle = string.lower(title)
-	if not string.find(lowerTitle, "^huevo") and not string.find(lowerTitle, "^egg") then
-		title = "Huevo " .. title
-	end
-
-	local color = (rarityEntry and rarityEntry.color) or WHITE
-	local habitat = obj:GetAttribute("Habitat")
-	local sub = labels[2] or (labels[1] ~= title and labels[1]) or ""
-	if habitat then
-		sub = (sub ~= "" and (sub .. "  ·  ") or "") .. "Hábitat " .. tostring(habitat)
-	end
-	if sub == "" then
-		sub = obj.Name .. "  ·  Tocar para ir"
-	end
-
-	return title, color, sub, (typeof(idx) == "number" and idx or 0)
-end
-
-local function looksLikeEggInstance(inst)
-	local lower = string.lower(inst.Name)
-	if string.find(lower, "egg") or string.find(lower, "huevo") then
-		return true
-	end
-	for attrName, _ in pairs(inst:GetAttributes()) do
-		local aLower = string.lower(attrName)
-		if string.find(aLower, "egg") or string.find(aLower, "huevo") then
-			return true
-		end
-	end
-	return false
-end
-
-local function beginEggReturnWatch(eggObj)
-	if not state.returnOnEgg then return end
-	state.watchingEgg = true
-
-	local startTick = os.clock()
-	local backpack = player:FindFirstChildOfClass("Backpack")
-	local initialTools = {}
-
-	local function snapshotTools(container)
-		if not container then return end
-		for _, item in ipairs(container:GetChildren()) do
-			if item:IsA("Tool") then
-				initialTools[item] = true
-			end
-		end
-	end
-	snapshotTools(backpack)
-	snapshotTools(player.Character)
-
-	local function hasNewEggTool()
-		for _, container in ipairs({ backpack, player.Character }) do
-			if container then
-				for _, item in ipairs(container:GetChildren()) do
-					if item:IsA("Tool") and not initialTools[item] and looksLikeEggInstance(item) then
-						return true
-					end
-				end
-			end
-		end
-		return false
-	end
-
-	local function hasEggAttributeOrValue()
-		local char = player.Character
-		if char then
-			for attrName, attrVal in pairs(char:GetAttributes()) do
-				local l = string.lower(attrName)
-				if (string.find(l, "egg") or string.find(l, "huevo")) and attrVal then
-					return true
-				end
-			end
-		end
-		return false
-	end
-
-	task.spawn(function()
-		while state.watchingEgg and state.returnOnEgg and (os.clock() - startTick) < 25 do
-			task.wait(0.25)
-			if not state.watchingEgg or not state.returnOnEgg then break end
-
-			local eggGone = (not eggObj or not eggObj.Parent or not eggObj:IsDescendantOf(workspace))
-			if hasNewEggTool() or hasEggAttributeOrValue() or (eggGone and (os.clock() - startTick) > 0.8) then
-				returnToHome()
-				break
-			end
-		end
-		state.watchingEgg = false
-	end)
-end
-
-local function teleportTo(obj)
-	local root = rootPart()
-	local cf = getTargetCFrame(obj)
-	if not root or not cf or not obj.Parent then return end
-
-	if not state.homeCFrame then
-		state.homeCFrame = root.CFrame
-		refreshHomeUI()
-	end
-
-	local pos = cf.Position + Vector3.new(4, 3, 0)
-	teleportCFrame(CFrame.lookAt(pos, Vector3.new(cf.Position.X, pos.Y, cf.Position.Z)))
-	beginEggReturnWatch(obj)
-end
-
-local function findEggsInWorkspace()
-	local results = {}
-	local seen = {}
-
-	local function addCandidate(inst)
-		if seen[inst] then return end
-		if inst:IsA("BasePart") or inst:IsA("Model") then
-			if getTargetCFrame(inst) then
-				seen[inst] = true
-				table.insert(results, inst)
-			end
-		end
-	end
-
-	for _, folderName in ipairs({ "Eggs", "Egg", "Huevos", "Huevo", "SpawnedEggs", "EggSpawns" }) do
-		local folder = workspace:FindFirstChild(folderName)
-		if folder then
-			for _, child in ipairs(folder:GetChildren()) do
-				addCandidate(child)
-			end
-		end
-	end
-
-	if #results == 0 then
-		for _, desc in ipairs(workspace:GetDescendants()) do
-			local lower = string.lower(desc.Name)
-			if string.find(lower, "egg") or string.find(lower, "huevo") or desc:GetAttribute("Rarity") ~= nil then
-				if desc:IsA("BasePart") or desc:IsA("Model") then
-					addCandidate(desc)
-				elseif desc.Parent and (desc.Parent:IsA("BasePart") or desc.Parent:IsA("Model")) then
-					addCandidate(desc.Parent)
-				end
-			end
-		end
-	end
-
-	return results
-end
-
-local function fillEggs()
-	for _, c in ipairs(list:GetChildren()) do
-		if c:IsA("GuiObject") then c:Destroy() end
-	end
-
-	local rawEggs = findEggsInWorkspace()
-	if #rawEggs == 0 then
-		label({
-			Size = UDim2.new(1, 0, 0, 50),
-			Text = "No se detectaron huevos en el mapa.",
-			TextWrapped = true,
-			TextXAlignment = Enum.TextXAlignment.Center,
-		}, list)
-		return
-	end
-
-	local entries = {}
-	for i, egg in ipairs(rawEggs) do
-		local title, color, sub, rarityRank = eggDisplayInfo(egg, i)
-		table.insert(entries, { obj = egg, title = title, color = color, sub = sub, rank = rarityRank })
-	end
-
-	table.sort(entries, function(a, b)
-		if a.rank ~= b.rank then return a.rank > b.rank end
-		return a.title < b.title
-	end)
-
-	for i, itemData in ipairs(entries) do
-		local item = button({
-			Size = UDim2.new(1, -6, 0, 46),
-			BackgroundColor3 = ROW_BG,
-			Text = "",
-			LayoutOrder = i,
-		}, list)
-		stroke(item, itemData.color, 1.5)
-		label({
-			Size = UDim2.new(1, -16, 0, 22),
-			Position = UDim2.fromOffset(8, 3),
-			Text = itemData.title,
-			Font = Enum.Font.GothamBold,
-			TextColor3 = itemData.color,
-			TextTruncate = Enum.TextTruncate.AtEnd,
-		}, item)
-		label({
-			Size = UDim2.new(1, -16, 0, 18),
-			Position = UDim2.fromOffset(8, 24),
-			Text = itemData.sub,
-			TextSize = 12,
-			TextColor3 = Color3.fromRGB(190, 190, 210),
-			TextTruncate = Enum.TextTruncate.AtEnd,
-		}, item)
-		item.Activated:Connect(function() teleportTo(itemData.obj) end)
-	end
-end
-
-eggsBtn.Activated:Connect(function()
-	viewMain.Visible = false
-	viewEggs.Visible = true
-	refreshHomeUI()
-	fillEggs()
-end)
-backBtn.Activated:Connect(function()
-	viewEggs.Visible = false
-	viewMain.Visible = true
-end)
-reloadBtn.Activated:Connect(fillEggs)
-
---------------------------------------------------------------------
--- Filtro de rivales (lobby y partidas de duelo)
---------------------------------------------------------------------
-local function hasAllyKeyword(str)
-	if typeof(str) ~= "string" then return false end
-	local l = string.lower(str)
-	return string.find(l, "ally") ~= nil
-		or string.find(l, "friend") ~= nil
-		or string.find(l, "aliado") ~= nil
-		or string.find(l, "compa") ~= nil
-		or string.find(l, "teammate") ~= nil
-		or string.find(l, "friendly") ~= nil
-end
-
-local function isSameTeamPlayer(otherPlayer)
-	if not otherPlayer or otherPlayer == player then return true end
-
-	if player.Team and otherPlayer.Team then
-		return player.Team == otherPlayer.Team
-	end
-
-	if player.TeamColor and otherPlayer.TeamColor
-		and player.TeamColor ~= BrickColor.new("White")
-		and otherPlayer.TeamColor ~= BrickColor.new("White") then
-		return player.TeamColor == otherPlayer.TeamColor
-	end
-
-	local myTeamAttr = player:GetAttribute("Team") or player:GetAttribute("Side") or player:GetAttribute("Faction")
-	local otherTeamAttr = otherPlayer:GetAttribute("Team") or otherPlayer:GetAttribute("Side") or otherPlayer:GetAttribute("Faction")
-	if myTeamAttr ~= nil and otherTeamAttr ~= nil and tostring(myTeamAttr) == tostring(otherTeamAttr) then
-		return true
-	end
-
-	return false
-end
-
-local function isAllyInstance(inst)
-	if not inst or inst == player.Character then return true end
-	local curr = inst
-	local myTeamName = player.Team and player.Team.Name
-	local myTeamAttr = player:GetAttribute("Team") or player:GetAttribute("Side") or player:GetAttribute("Faction")
-
-	while curr and curr ~= workspace do
-		if hasAllyKeyword(curr.Name) then
-			return true
-		end
-		local teamAttr = curr:GetAttribute("Team") or curr:GetAttribute("TeamColor") or curr:GetAttribute("Side") or curr:GetAttribute("Faction")
-		if teamAttr ~= nil then
-			if myTeamName and tostring(teamAttr) == myTeamName then
-				return true
-			end
-			if myTeamAttr ~= nil and tostring(teamAttr) == tostring(myTeamAttr) then
-				return true
-			end
-		end
-		if curr:GetAttribute("Ally") == true or curr:GetAttribute("Friendly") == true or curr:GetAttribute("Teammate") == true then
-			return true
-		end
-		curr = curr.Parent
-	end
-
-	return false
-end
-
-local function getAimPointForModel(model)
-	if not model then return nil, nil end
-	if state.aimPart == "Cabeza" then
-		local head = model:FindFirstChild("Head")
-		if head and head:IsA("BasePart") then
-			return head, head.Position
-		end
-	end
-	local torso = model:FindFirstChild("UpperTorso") or model:FindFirstChild("Torso") or model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
-	if torso and torso:IsA("BasePart") then
-		return torso, torso.Position + Vector3.new(0, 0.25, 0)
-	end
-	local head = model:FindFirstChild("Head")
-	if head and head:IsA("BasePart") then
-		return head, head.Position
-	end
-	return nil, nil
-end
-
-local function rivalCandidates(originPos)
-	local out = {}
-	local ignore = { player.Character }
-	local seenModels = {}
-
-	-- 1. Jugadores activos en el servidor (lobby o arena de duelo)
-	for _, p in ipairs(Players:GetPlayers()) do
-		if p ~= player and not isSameTeamPlayer(p) then
-			local c = p.Character
-			local r = c and (c:FindFirstChild("HumanoidRootPart") or c.PrimaryPart)
-			local h = c and c:FindFirstChildOfClass("Humanoid")
-			local part, pos = getAimPointForModel(c)
-			if r and h and h.Health > 0 and part and pos and not isAllyInstance(c) then
-				seenModels[c] = true
-				table.insert(ignore, c)
-				table.insert(out, {
-					model = c,
-					root = r,
-					aimPart = part,
-					aimPos = pos,
-					name = p.DisplayName,
-					player = p,
-					dist = (pos - originPos).Magnitude,
-				})
-			end
-		end
-	end
-
-	-- 2. Otros modelos con Humanoid en workspace (por si el duelo usa dummies/NPCs o carpetas propias)
-	for _, desc in ipairs(workspace:GetDescendants()) do
-		if desc:IsA("Humanoid") and desc.Health > 0 then
-			local m = desc.Parent
-			if m and m:IsA("Model") and not seenModels[m] and m ~= player.Character and not isAllyInstance(m) then
-				local r = m:FindFirstChild("HumanoidRootPart") or m.PrimaryPart
-				local part, pos = getAimPointForModel(m)
-				if r and part and pos then
-					seenModels[m] = true
-					table.insert(ignore, m)
-					table.insert(out, {
-						model = m,
-						root = r,
-						aimPart = part,
-						aimPos = pos,
-						name = m.Name,
-						player = nil,
-						dist = (pos - originPos).Magnitude,
-					})
-				end
-			end
-		end
-	end
-
-	return out, ignore
-end
-
-local function isRivalCandidateStillValid(cand, originPos)
-	if not cand or not cand.model or not cand.model.Parent then
-		return false
-	end
-	if cand.player and isSameTeamPlayer(cand.player) then
-		return false
-	end
-	if isAllyInstance(cand.model) then
-		return false
-	end
-	local h = cand.model:FindFirstChildOfClass("Humanoid")
-	if h and h.Health <= 0 then
-		return false
-	end
-	local part, pos = getAimPointForModel(cand.model)
-	if not part or not pos then
-		return false
-	end
-	local d = (pos - originPos).Magnitude
-	if d > AIM_MAX_DISTANCE * 1.2 then
-		return false
-	end
-	cand.aimPart = part
-	cand.aimPos = pos
-	cand.dist = d
-	return true
-end
-
---------------------------------------------------------------------
--- Antenitas (SOLO hacia rivales)
---------------------------------------------------------------------
-local antennaLayer = make("Frame", {
-	Name = "Antenitas",
-	Size = UDim2.fromScale(1, 1),
-	BackgroundTransparency = 1,
-	Visible = false,
-	ZIndex = 2,
-}, gui)
-
-local tracerPool = {}
-local function getTracer(idx)
-	local entry = tracerPool[idx]
-	if entry then return entry end
-	local line = make("Frame", {
-		Size = UDim2.fromOffset(2, 2),
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		BackgroundColor3 = ANTENNA_C,
-		BorderSizePixel = 0,
-		BackgroundTransparency = 0.2,
-		Visible = false,
-	}, antennaLayer)
-	local tag = label({
-		Size = UDim2.fromOffset(110, 14),
-		AnchorPoint = Vector2.new(0.5, 1),
-		TextSize = 10,
-		Font = Enum.Font.GothamBold,
-		TextColor3 = ANTENNA_C,
-		TextXAlignment = Enum.TextXAlignment.Center,
-		TextStrokeTransparency = 0.3,
-		Visible = false,
-	}, antennaLayer)
-	entry = { line = line, tag = tag }
-	tracerPool[idx] = entry
-	return entry
-end
-
-local function hideAllTracers()
-	antennaLayer.Visible = false
-	for _, entry in ipairs(tracerPool) do
-		entry.line.Visible = false
-		entry.tag.Visible = false
-	end
-end
-
-local function updateAntennas(cam, rivalList, activePart)
-	if not state.antennaOn or not cam then
-		hideAllTracers()
-		return
-	end
-	antennaLayer.Visible = true
-	local screenSize = cam.ViewportSize
-	local origin2D = Vector2.new(screenSize.X * 0.5, screenSize.Y * 0.85)
-
-	local maxCount = math.max(#tracerPool, #rivalList)
-	for i = 1, maxCount do
-		local entry = getTracer(i)
-		local obj = rivalList[i]
-		if not obj then
-			entry.line.Visible = false
-			entry.tag.Visible = false
-		else
-			local scr, onScreen = cam:WorldToViewportPoint(obj.aimPos)
-			if not onScreen or scr.Z <= 0 then
-				entry.line.Visible = false
-				entry.tag.Visible = false
-			else
-				local target2D = Vector2.new(scr.X, scr.Y)
-				local delta = target2D - origin2D
-				local distPx = delta.Magnitude
-				if distPx < 4 then
-					entry.line.Visible = false
-					entry.tag.Visible = false
-				else
-					local isLocked = (activePart == obj.aimPart)
-					local col = isLocked and LOCK_RED or ANTENNA_C
-					entry.line.Visible = true
-					entry.line.BackgroundColor3 = col
-					entry.line.Size = UDim2.fromOffset(distPx, isLocked and 2.5 or 1.5)
-					entry.line.Position = UDim2.fromOffset((origin2D.X + target2D.X) * 0.5, (origin2D.Y + target2D.Y) * 0.5)
-					entry.line.Rotation = math.deg(math.atan2(delta.Y, delta.X))
-
-					entry.tag.Visible = true
-					entry.tag.TextColor3 = col
-					entry.tag.Position = UDim2.fromOffset(target2D.X, math.max(16, target2D.Y - 8))
-					entry.tag.Text = obj.name .. " " .. math.floor(obj.dist) .. "m"
-				end
-			end
-		end
-	end
-end
-
---------------------------------------------------------------------
--- Cosita redonda / mirilla y fijado preciso (Cabeza / Cuerpo)
---------------------------------------------------------------------
-local reticle = make("Frame", {
-	Size = UDim2.fromOffset(12, 12),
-	AnchorPoint = Vector2.new(0.5, 0.5),
-	Position = UDim2.fromScale(0.5, 0.5),
-	BackgroundTransparency = 1,
-	Visible = false,
-	ZIndex = 5,
-}, gui)
-corner(reticle, UDim.new(1, 0))
-local reticleStroke = stroke(reticle, LOCK_RED, 1.5)
-
-local dot = make("Frame", {
-	Size = UDim2.fromOffset(6, 6),
-	AnchorPoint = Vector2.new(0.5, 0.5),
-	Position = UDim2.fromScale(0.5, 0.5),
-	BackgroundColor3 = LOCK_RED,
-}, reticle)
-corner(dot, UDim.new(1, 0))
-
-local reticleText = label({
-	Size = UDim2.fromOffset(170, 16),
-	AnchorPoint = Vector2.new(0.5, 0),
-	Position = UDim2.new(0.5, 0, 1, 3),
-	TextSize = 11,
-	Font = Enum.Font.GothamBold,
-	TextXAlignment = Enum.TextXAlignment.Center,
-	TextStrokeTransparency = 0.25,
-}, reticle)
-
-local lastAutoFire = 0
-
-local function getAimScreenAnchor(cam)
-	if not cam then return Vector2.zero end
-	local center = Vector2.new(cam.ViewportSize.X * 0.5, cam.ViewportSize.Y * 0.5)
-	if not UIS.MouseEnabled and UIS.TouchEnabled then
-		return center
-	end
-	local mousePos = UIS:GetMouseLocation()
-	if mousePos.X > 0 and mousePos.Y > 0 and mousePos.X < cam.ViewportSize.X and mousePos.Y < cam.ViewportSize.Y then
-		if (mousePos - center).Magnitude <= 190 then
-			return mousePos
-		end
-	end
-	return center
-end
-
-local function pickRivalUnderCrosshair(cam, listCandidates)
-	if not cam then return nil end
-	local anchor = getAimScreenAnchor(cam)
-	local bestCand, bestScreenDist
-
-	for _, cand in ipairs(listCandidates) do
-		if cand.dist <= AIM_MAX_DISTANCE then
-			local scr, onScreen = cam:WorldToViewportPoint(cand.aimPos)
-			if onScreen and scr.Z > 0 then
-				local screenDist = (Vector2.new(scr.X, scr.Y) - anchor).Magnitude
-				if screenDist <= CROSSHAIR_LOCK_RADIUS then
-					if not bestScreenDist or screenDist < bestScreenDist then
-						bestCand, bestScreenDist = cand, screenDist
-					end
-				end
-			end
-		end
-	end
-
-	-- Si hay un único rival cerca en duelo, permitir engancharlo fácilmente al apuntar hacia su zona
-	if not bestCand and #listCandidates == 1 and listCandidates[1].dist <= AIM_MAX_DISTANCE then
-		local scr, onScreen = cam:WorldToViewportPoint(listCandidates[1].aimPos)
-		if onScreen and scr.Z > 0 then
-			local screenDist = (Vector2.new(scr.X, scr.Y) - anchor).Magnitude
-			if screenDist <= CROSSHAIR_LOCK_RADIUS * 1.4 then
-				bestCand = listCandidates[1]
-			end
-		end
-	end
-
-	return bestCand
-end
-
-local function equippedWeapon()
-	local c = player.Character
-	if not c then return nil end
-	for _, t in ipairs(c:GetChildren()) do
-		if t:IsA("Tool") then
-			return t
-		end
-	end
-	return nil
-end
-
-local function isSingleShotWeapon(tool)
-	if not tool then return false end
-	local n = string.lower(tool.Name)
-	return string.find(n, "sniper") ~= nil
-		or string.find(n, "franco") ~= nil
-		or string.find(n, "awp") ~= nil
-		or string.find(n, "rifle") ~= nil
-		or string.find(n, "shotgun") ~= nil
-		or string.find(n, "escopeta") ~= nil
-		or string.find(n, "pistol") ~= nil
-		or string.find(n, "pistola") ~= nil
-end
-
-local function weaponRange(tool)
-	if not tool then return AIM_MAX_DISTANCE end
-	local i = tool:GetAttribute("WeaponIndex")
-	local w = Config and Config.Weapons and i and Config.Weapons[i]
-	return (w and w.range) or AIM_MAX_DISTANCE
-end
-
-local autoRotateOff = false
-local function releaseAim()
-	reticle.Visible = false
-	local hum = currentHumanoid()
-	if autoRotateOff and hum then
-		hum.AutoRotate = true
-	end
-	autoRotateOff = false
-end
-
-local function updatePreciseAim()
-	local c = player.Character
-	local tool = equippedWeapon()
-	local root = rootPart()
-	local hum = currentHumanoid()
-	local cam = workspace.CurrentCamera
-	if not c or not root or not hum then
-		releaseAim()
-		hideAllTracers()
-		return
-	end
-
-	local originPos = (cam and cam.CFrame.Position) or (root.Position + Vector3.new(0, 1.5, 0))
-	local listCandidates = rivalCandidates(originPos)
-
-	if not state.aimOn then
-		releaseAim()
-		updateAntennas(cam, listCandidates, nil)
-		return
-	end
-
-	if lockedTarget and not isRivalCandidateStillValid(lockedTarget, originPos) then
-		clearLockedTarget()
-	end
-
-	if not lockedTarget then
-		local aimedRival = pickRivalUnderCrosshair(cam, listCandidates)
-		if aimedRival then
-			lockedTarget = aimedRival
-		end
-	end
-
-	local active = (lockedTarget and isRivalCandidateStillValid(lockedTarget, originPos)) and lockedTarget or nil
-	updateAntennas(cam, listCandidates, active and active.aimPart or nil)
-
-	if not active then
-		releaseAim()
-		return
-	end
-
-	if not autoRotateOff then
-		hum.AutoRotate = false
-		autoRotateOff = true
-	end
-
-	local targetPos = active.aimPos
-	local singleShot = isSingleShotWeapon(tool)
-	local alpha = (state.strongLock or singleShot) and 1.0 or 0.55
-
-	local desiredRootCF = CFrame.lookAt(root.Position, Vector3.new(targetPos.X, root.Position.Y, targetPos.Z))
-	root.CFrame = alpha >= 1 and desiredRootCF or root.CFrame:Lerp(desiredRootCF, alpha)
-
-	if cam then
-		local desiredCamCF = CFrame.lookAt(cam.CFrame.Position, targetPos)
-		cam.CFrame = alpha >= 1 and desiredCamCF or cam.CFrame:Lerp(desiredCamCF, alpha)
-
-		reticle.Visible = true
-		reticle.Position = UDim2.fromScale(0.5, 0.5)
-		local inRange = active.dist <= weaponRange(tool)
-		local col = inRange and LOCK_RED or WHITE
-		reticleStroke.Color = col
-		dot.BackgroundColor3 = col
-		reticleText.TextColor3 = col
-		reticleText.Text = "🎯 " .. active.name .. " (" .. state.aimPart .. ") " .. math.floor(active.dist) .. "m"
-	end
-
-	targetStatusLbl.Text = active.name .. " · " .. state.aimPart .. " · " .. math.floor(active.dist) .. "m"
-
-	if tool and state.autoFireOnTap and active.dist <= weaponRange(tool) then
-		local now = os.clock()
-		local fireInterval = singleShot and 0.24 or 0.10
-		if now - lastAutoFire >= fireInterval then
-			lastAutoFire = now
-			pcall(function()
-				tool:Activate()
-			end)
-		end
-	end
-end
-
-pcall(function() RunService:UnbindFromRenderStep(BIND_NAME) end)
-RunService:BindToRenderStep(BIND_NAME, Enum.RenderPriority.Camera.Value + 1, updatePreciseAim)
-
---------------------------------------------------------------------
--- Circulito flotante y arrastre
---------------------------------------------------------------------
-local bubble = make("TextButton", {
-	Name = "Burbuja",
-	Size = UDim2.fromOffset(60, 60),
-	BackgroundColor3 = BG,
-	Text = "⚡",
-	TextSize = 28,
-	Font = Enum.Font.GothamBold,
-	TextColor3 = ACCENT,
-	AutoButtonColor = false,
-	Visible = false,
-}, gui)
-corner(bubble, UDim.new(1, 0))
-stroke(bubble, ACCENT, 2)
-
-local function clampPos(obj, x, y)
-	local screen = gui.AbsoluteSize
-	local w, h = obj.Size.X.Offset, obj.Size.Y.Offset
-	return math.clamp(x, 0, math.max(0, screen.X - w)),
-	       math.clamp(y, 0, math.max(0, screen.Y - h))
-end
-
-local function makeDraggable(handle, target, onTap)
-	local dragging, moved = false, false
-	local dragInput, startInput, startPos
-
-	handle.InputBegan:Connect(function(input)
-		local t = input.UserInputType
-		if t == Enum.UserInputType.Touch or t == Enum.UserInputType.MouseButton1 then
-			dragging, moved = true, false
-			dragInput = input
-			startInput = input.Position
-			startPos = target.AbsolutePosition
-		end
-	end)
-
-	UIS.InputChanged:Connect(function(input)
-		if not dragging then return end
-		local isMouse = dragInput.UserInputType == Enum.UserInputType.MouseButton1
-			and input.UserInputType == Enum.UserInputType.MouseMovement
-		if input ~= dragInput and not isMouse then return end
-		local delta = input.Position - startInput
-		if not moved and delta.Magnitude < 8 then return end
-		moved = true
-		local x, y = clampPos(target, startPos.X + delta.X, startPos.Y + delta.Y)
-		target.Position = UDim2.fromOffset(x, y)
-	end)
-
-	UIS.InputEnded:Connect(function(input)
-		if not dragging then return end
-		if input == dragInput or input.UserInputType == Enum.UserInputType.MouseButton1 then
-			dragging = false
-			if not moved and onTap then onTap() end
-		end
-	end)
-end
-
-makeDraggable(titleBar, main)
-
-makeDraggable(bubble, bubble, function()
-	local x, y = clampPos(main, bubble.AbsolutePosition.X, bubble.AbsolutePosition.Y)
-	main.Position = UDim2.fromOffset(x, y)
-	bubble.Visible = false
-	main.Visible = true
-end)
-
-minBtn.Activated:Connect(function()
-	local x, y = clampPos(bubble, main.AbsolutePosition.X, main.AbsolutePosition.Y)
-	bubble.Position = UDim2.fromOffset(x, y)
-	main.Visible = false
-	bubble.Visible = true
-end)
