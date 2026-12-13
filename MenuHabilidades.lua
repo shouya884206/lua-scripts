@@ -1,12 +1,17 @@
--- MenuHabilidades.lua (Ordenado y modular)
--- * Movimiento: Velocidad y Salto
--- * Combate: Botón "🎯 DISPARAR" con candado 🔒/🔓 (apunta al rival sin tomar compañeros, dispara al instante y al segundo tiro sin fijar cámara) + Antena ON/OFF
--- * Huevos: Lista ordenada por rareza + Guardar / Ir a Inicio / Auto↩
+-- MenuHabilidades.lua
+-- * Toca directamente sobre la posición en pantalla del rival (nunca compañeros) al 1er y 2do tiro
+-- * Suelta la cámara tras el pulso de disparo para no bloquear el movimiento
+-- * Interfaz compacta con scroll + botón flotante "🎯 DISPARAR" con candado 🔒/🔓
 
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local VirtualInputManager
+pcall(function()
+	VirtualInputManager = game:GetService("VirtualInputManager")
+end)
 
 local player = Players.LocalPlayer
 if not player then return end
@@ -18,7 +23,7 @@ pcall(function()
 end)
 
 --------------------------------------------------------------------
--- Configuración general y paleta visual
+-- Configuración
 --------------------------------------------------------------------
 local CFG = {
 	DEFAULT_SPEED = 16,
@@ -31,16 +36,16 @@ local CFG = {
 }
 
 local UI = {
-	PANEL_BG    = Color3.fromRGB(18, 20, 30),
-	CARD_BG     = Color3.fromRGB(28, 31, 46),
-	BTN_BG      = Color3.fromRGB(42, 47, 68),
-	ACCENT      = Color3.fromRGB(0, 210, 255),
-	ON_COLOR    = Color3.fromRGB(0, 195, 115),
-	OFF_COLOR   = Color3.fromRGB(165, 52, 65),
-	FIRE_RED    = Color3.fromRGB(245, 58, 72),
-	ANTENNA_C   = Color3.fromRGB(255, 195, 45),
-	TEXT_MAIN   = Color3.fromRGB(245, 248, 255),
-	TEXT_MUTED  = Color3.fromRGB(170, 180, 205),
+	PANEL_BG   = Color3.fromRGB(16, 18, 28),
+	CARD_BG    = Color3.fromRGB(26, 29, 44),
+	BTN_BG     = Color3.fromRGB(40, 45, 66),
+	ACCENT     = Color3.fromRGB(0, 210, 255),
+	ON_COLOR   = Color3.fromRGB(0, 195, 115),
+	OFF_COLOR  = Color3.fromRGB(165, 52, 65),
+	FIRE_RED   = Color3.fromRGB(245, 58, 72),
+	ANTENNA_C  = Color3.fromRGB(255, 195, 45),
+	TEXT_MAIN  = Color3.fromRGB(245, 248, 255),
+	TEXT_MUTED = Color3.fromRGB(170, 180, 205),
 }
 
 local state = {
@@ -57,7 +62,7 @@ local state = {
 }
 
 --------------------------------------------------------------------
--- Estado del personaje y teletransporte
+-- Personaje y teletransporte
 --------------------------------------------------------------------
 local humanoid
 local humConns = {}
@@ -135,7 +140,7 @@ local function returnToHome()
 end
 
 --------------------------------------------------------------------
--- Constructores limpios de UI
+-- Helpers UI
 --------------------------------------------------------------------
 local function create(class, props, parent)
 	local obj = Instance.new(class)
@@ -151,7 +156,7 @@ end
 local function addStroke(obj, color, thickness)
 	return create("UIStroke", {
 		Color = color or UI.BTN_BG,
-		Thickness = thickness or 1.4,
+		Thickness = thickness or 1.2,
 		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
 	}, obj)
 end
@@ -160,7 +165,7 @@ local function makeButton(props, parent)
 	local btn = create("TextButton", {
 		BackgroundColor3 = UI.BTN_BG,
 		Font = Enum.Font.GothamBold,
-		TextSize = 13,
+		TextSize = 12,
 		TextColor3 = UI.TEXT_MAIN,
 		AutoButtonColor = true,
 	}, parent)
@@ -173,7 +178,7 @@ local function makeLabel(props, parent)
 	local lbl = create("TextLabel", {
 		BackgroundTransparency = 1,
 		Font = Enum.Font.GothamMedium,
-		TextSize = 14,
+		TextSize = 13,
 		TextColor3 = UI.TEXT_MAIN,
 		TextXAlignment = Enum.TextXAlignment.Left,
 	}, parent)
@@ -182,18 +187,17 @@ local function makeLabel(props, parent)
 end
 
 local function makeSectionTitle(text, parent)
-	local tag = makeLabel({
-		Size = UDim2.new(1, 0, 0, 18),
+	return makeLabel({
+		Size = UDim2.new(1, 0, 0, 14),
 		Text = string.upper(text),
 		Font = Enum.Font.GothamBold,
 		TextSize = 10,
 		TextColor3 = UI.ACCENT,
 	}, parent)
-	return tag
 end
 
 --------------------------------------------------------------------
--- Ventana principal y vistas
+-- Ventana adaptada a pantalla + scroll táctil real
 --------------------------------------------------------------------
 local oldGui = playerGui:FindFirstChild("MenuHabilidades")
 if oldGui then oldGui:Destroy() end
@@ -206,37 +210,40 @@ local gui = create("ScreenGui", {
 	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 }, playerGui)
 
+local screenH = gui.AbsoluteSize.Y
+local panelH = math.clamp(math.floor(screenH * 0.78), 270, 410)
+local panelW = 264
+
 local main = create("Frame", {
 	Name = "Menu",
-	Size = UDim2.fromOffset(276, 446),
-	Position = UDim2.fromOffset(36, 56),
+	Size = UDim2.fromOffset(panelW, panelH),
+	Position = UDim2.fromOffset(24, 48),
 	BackgroundColor3 = UI.PANEL_BG,
 	Active = true,
 }, gui)
-addCorner(main, UDim.new(0, 16))
-addStroke(main, UI.ACCENT, 2)
+addCorner(main, UDim.new(0, 14))
+addStroke(main, UI.ACCENT, 1.8)
 
--- Cabecera
 local header = create("Frame", {
 	Name = "Header",
-	Size = UDim2.new(1, 0, 0, 44),
+	Size = UDim2.new(1, 0, 0, 38),
 	BackgroundColor3 = UI.CARD_BG,
 	Active = true,
 }, main)
-addCorner(header, UDim.new(0, 16))
+addCorner(header, UDim.new(0, 14))
 
 makeLabel({
-	Size = UDim2.new(1, -110, 1, 0),
-	Position = UDim2.fromOffset(14, 0),
+	Size = UDim2.new(1, -104, 1, 0),
+	Position = UDim2.fromOffset(12, 0),
 	Text = "⚡ Habilidades",
 	Font = Enum.Font.GothamBold,
-	TextSize = 17,
+	TextSize = 15,
 }, header)
 
 local aimPill = makeLabel({
-	Size = UDim2.fromOffset(58, 22),
+	Size = UDim2.fromOffset(56, 20),
 	AnchorPoint = Vector2.new(1, 0.5),
-	Position = UDim2.new(1, -46, 0.5, 0),
+	Position = UDim2.new(1, -42, 0.5, 0),
 	BackgroundTransparency = 0,
 	BackgroundColor3 = UI.OFF_COLOR,
 	Text = "AIM OFF",
@@ -247,46 +254,51 @@ local aimPill = makeLabel({
 addCorner(aimPill, UDim.new(1, 0))
 
 local minBtn = makeButton({
-	Size = UDim2.fromOffset(30, 30),
+	Size = UDim2.fromOffset(28, 28),
 	AnchorPoint = Vector2.new(1, 0.5),
-	Position = UDim2.new(1, -10, 0.5, 0),
+	Position = UDim2.new(1, -8, 0.5, 0),
 	Text = "–",
-	TextSize = 20,
+	TextSize = 18,
 }, header)
 
--- Contenedor principal organizado con UIListLayout
 local viewMain = create("ScrollingFrame", {
 	Name = "ViewMain",
-	Size = UDim2.new(1, -16, 1, -54),
-	Position = UDim2.fromOffset(8, 48),
+	Size = UDim2.new(1, -12, 1, -46),
+	Position = UDim2.fromOffset(6, 42),
 	BackgroundTransparency = 1,
 	BorderSizePixel = 0,
-	ScrollBarThickness = 3,
+	ScrollingEnabled = true,
+	ScrollBarThickness = 4,
 	ScrollBarImageColor3 = UI.ACCENT,
-	CanvasSize = UDim2.new(),
+	ElasticBehavior = Enum.ElasticBehavior.Always,
+	CanvasSize = UDim2.new(0, 0, 0, 0),
 	AutomaticCanvasSize = Enum.AutomaticSize.Y,
 }, main)
 
 create("UIListLayout", {
-	Padding = UDim.new(0, 8),
+	Padding = UDim.new(0, 6),
 	SortOrder = Enum.SortOrder.LayoutOrder,
 }, viewMain)
 
+create("UIPadding", {
+	PaddingBottom = UDim.new(0, 10),
+}, viewMain)
+
 --------------------------------------------------------------------
--- Sección 1: Movimiento (Velocidad y Salto)
+-- Sección 1: Movimiento
 --------------------------------------------------------------------
 local moveSection = create("Frame", {
 	Name = "SectionMovimiento",
-	Size = UDim2.new(1, 0, 0, 178),
+	Size = UDim2.new(1, -4, 0, 144),
 	BackgroundColor3 = UI.CARD_BG,
 	LayoutOrder = 1,
 }, viewMain)
-addCorner(moveSection, UDim.new(0, 12))
-addStroke(moveSection, UI.BTN_BG, 1.2)
+addCorner(moveSection, UDim.new(0, 10))
+addStroke(moveSection, UI.BTN_BG, 1)
 
 local movePad = create("Frame", {
-	Size = UDim2.new(1, -16, 1, -12),
-	Position = UDim2.fromOffset(8, 6),
+	Size = UDim2.new(1, -12, 1, -8),
+	Position = UDim2.fromOffset(6, 4),
 	BackgroundTransparency = 1,
 }, moveSection)
 
@@ -294,51 +306,51 @@ makeSectionTitle("Movimiento", movePad)
 
 local function createStatRow(yPos, titleText, valueKey, onKey, step, minVal, maxVal)
 	local row = create("Frame", {
-		Size = UDim2.new(1, 0, 0, 68),
+		Size = UDim2.new(1, 0, 0, 56),
 		Position = UDim2.fromOffset(0, yPos),
 		BackgroundColor3 = UI.PANEL_BG,
 	}, movePad)
-	addCorner(row, UDim.new(0, 10))
+	addCorner(row, UDim.new(0, 8))
 
 	makeLabel({
-		Size = UDim2.new(1, -86, 0, 26),
-		Position = UDim2.fromOffset(10, 4),
+		Size = UDim2.new(1, -78, 0, 22),
+		Position = UDim2.fromOffset(8, 2),
 		Text = titleText,
 		Font = Enum.Font.GothamBold,
-		TextSize = 14,
+		TextSize = 13,
 	}, row)
 
 	local toggle = makeButton({
-		Size = UDim2.fromOffset(62, 24),
+		Size = UDim2.fromOffset(58, 20),
 		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -8, 0, 5),
-		TextSize = 12,
+		Position = UDim2.new(1, -6, 0, 3),
+		TextSize = 11,
 	}, row)
 
 	local minusBtn = makeButton({
-		Size = UDim2.fromOffset(38, 28),
-		Position = UDim2.fromOffset(10, 34),
+		Size = UDim2.fromOffset(34, 24),
+		Position = UDim2.fromOffset(8, 27),
 		Text = "−",
-		TextSize = 18,
+		TextSize = 16,
 	}, row)
 
 	local box = create("TextBox", {
-		Size = UDim2.new(1, -114, 0, 28),
-		Position = UDim2.fromOffset(53, 34),
+		Size = UDim2.new(1, -100, 0, 24),
+		Position = UDim2.fromOffset(47, 27),
 		BackgroundColor3 = UI.BTN_BG,
 		ClearTextOnFocus = false,
 		Font = Enum.Font.GothamBold,
-		TextSize = 15,
+		TextSize = 14,
 		TextColor3 = UI.ACCENT,
 	}, row)
-	addCorner(box, UDim.new(0, 8))
+	addCorner(box, UDim.new(0, 7))
 
 	local plusBtn = makeButton({
-		Size = UDim2.fromOffset(38, 28),
+		Size = UDim2.fromOffset(34, 24),
 		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -10, 0, 34),
+		Position = UDim2.new(1, -8, 0, 27),
 		Text = "+",
-		TextSize = 18,
+		TextSize = 16,
 	}, row)
 
 	local function refresh()
@@ -367,74 +379,74 @@ local function createStatRow(yPos, titleText, valueKey, onKey, step, minVal, max
 	refresh()
 end
 
-createStatRow(20, "🏃 Velocidad", "speed", "speedOn", 6,  0, 500)
-createStatRow(94, "🦘 Salto",     "jump",  "jumpOn",  20, 0, 600)
+createStatRow(16, "🏃 Velocidad", "speed", "speedOn", 6,  0, 500)
+createStatRow(76, "🦘 Salto",     "jump",  "jumpOn",  20, 0, 600)
 
 --------------------------------------------------------------------
 -- Sección 2: Combate y Disparo
 --------------------------------------------------------------------
 local aimSection = create("Frame", {
 	Name = "SectionCombate",
-	Size = UDim2.new(1, 0, 0, 148),
+	Size = UDim2.new(1, -4, 0, 128),
 	BackgroundColor3 = UI.CARD_BG,
 	LayoutOrder = 2,
 }, viewMain)
-addCorner(aimSection, UDim.new(0, 12))
-addStroke(aimSection, UI.BTN_BG, 1.2)
+addCorner(aimSection, UDim.new(0, 10))
+addStroke(aimSection, UI.BTN_BG, 1)
 
 local aimPad = create("Frame", {
-	Size = UDim2.new(1, -16, 1, -10),
-	Position = UDim2.fromOffset(8, 6),
+	Size = UDim2.new(1, -12, 1, -8),
+	Position = UDim2.fromOffset(6, 4),
 	BackgroundTransparency = 1,
 }, aimSection)
 
 makeSectionTitle("Combate y Disparo", aimPad)
 
 makeLabel({
-	Size = UDim2.new(1, -80, 0, 24),
-	Position = UDim2.fromOffset(2, 18),
+	Size = UDim2.new(1, -74, 0, 20),
+	Position = UDim2.fromOffset(2, 15),
 	Text = "🎯 Botón Disparo",
 	Font = Enum.Font.GothamBold,
-	TextSize = 14,
+	TextSize = 13,
 }, aimPad)
 
 local aimToggle = makeButton({
-	Size = UDim2.fromOffset(62, 24),
+	Size = UDim2.fromOffset(58, 20),
 	AnchorPoint = Vector2.new(1, 0),
-	Position = UDim2.new(1, 0, 0, 18),
-	TextSize = 12,
+	Position = UDim2.new(1, 0, 0, 15),
+	TextSize = 11,
 }, aimPad)
 
 local partBtn = makeButton({
-	Size = UDim2.new(0.5, -4, 0, 26),
-	Position = UDim2.fromOffset(0, 48),
+	Size = UDim2.new(0.5, -3, 0, 24),
+	Position = UDim2.fromOffset(0, 40),
 	TextSize = 11,
 }, aimPad)
 
 local antennaBtn = makeButton({
-	Size = UDim2.new(0.5, -4, 0, 26),
+	Size = UDim2.new(0.5, -3, 0, 24),
 	AnchorPoint = Vector2.new(1, 0),
-	Position = UDim2.new(1, 0, 0, 48),
+	Position = UDim2.new(1, 0, 0, 40),
 	TextSize = 11,
 }, aimPad)
 
 local lockBtn = makeButton({
-	Size = UDim2.new(0.5, -4, 0, 26),
-	Position = UDim2.fromOffset(0, 80),
+	Size = UDim2.new(0.5, -3, 0, 24),
+	Position = UDim2.fromOffset(0, 68),
 	TextSize = 11,
 }, aimPad)
 
 local pinToggleRowBtn = makeButton({
-	Size = UDim2.new(0.5, -4, 0, 26),
+	Size = UDim2.new(0.5, -3, 0, 24),
 	AnchorPoint = Vector2.new(1, 0),
-	Position = UDim2.new(1, 0, 0, 80),
+	Position = UDim2.new(1, 0, 0, 68),
 	TextSize = 11,
 }, aimPad)
 
 local targetStatusLbl = makeLabel({
-	Size = UDim2.new(1, -4, 0, 24),
-	Position = UDim2.fromOffset(2, 110),
-	Text = "Toca DISPARAR: apunta al rival y dispara al 1er y 2do tiro",
+	Size = UDim2.new(1, -2, 0, 22),
+	Position = UDim2.fromOffset(2, 95),
+	Text = "Toca DISPARAR: toca sobre el rival al 1er y 2do tiro",
 	TextSize = 11,
 	TextWrapped = true,
 	TextColor3 = UI.TEXT_MUTED,
@@ -445,36 +457,36 @@ local targetStatusLbl = makeLabel({
 --------------------------------------------------------------------
 local eggSection = create("Frame", {
 	Name = "SectionHuevos",
-	Size = UDim2.new(1, 0, 0, 74),
+	Size = UDim2.new(1, -4, 0, 62),
 	BackgroundColor3 = UI.CARD_BG,
 	LayoutOrder = 3,
 }, viewMain)
-addCorner(eggSection, UDim.new(0, 12))
-addStroke(eggSection, UI.BTN_BG, 1.2)
+addCorner(eggSection, UDim.new(0, 10))
+addStroke(eggSection, UI.BTN_BG, 1)
 
 local eggPad = create("Frame", {
-	Size = UDim2.new(1, -16, 1, -10),
-	Position = UDim2.fromOffset(8, 6),
+	Size = UDim2.new(1, -12, 1, -8),
+	Position = UDim2.fromOffset(6, 4),
 	BackgroundTransparency = 1,
 }, eggSection)
 
 makeSectionTitle("Exploración y Huevos", eggPad)
 
 local eggsBtn = makeButton({
-	Size = UDim2.new(1, 0, 0, 38),
-	Position = UDim2.fromOffset(0, 20),
-	Text = "🥚 Abrir lista de huevos",
+	Size = UDim2.new(1, 0, 0, 32),
+	Position = UDim2.fromOffset(0, 17),
+	Text = "🥚 Lista de huevos",
 	BackgroundColor3 = UI.PANEL_BG,
 }, eggPad)
-addStroke(eggsBtn, UI.ACCENT, 1.2)
+addStroke(eggsBtn, UI.ACCENT, 1)
 
 --------------------------------------------------------------------
 -- Botón flotante "🎯 DISPARAR" + candado 🔒/🔓
 --------------------------------------------------------------------
 local shootHolder = create("Frame", {
 	Name = "ContenedorDisparoAim",
-	Size = UDim2.fromOffset(92, 92),
-	Position = UDim2.new(1, -120, 0.60, 0),
+	Size = UDim2.fromOffset(88, 88),
+	Position = UDim2.new(1, -114, 0.58, 0),
 	BackgroundTransparency = 1,
 	Visible = false,
 	ZIndex = 10,
@@ -482,11 +494,11 @@ local shootHolder = create("Frame", {
 
 local shootBtn = makeButton({
 	Name = "BotonDisparoAim",
-	Size = UDim2.fromOffset(76, 76),
+	Size = UDim2.fromOffset(72, 72),
 	Position = UDim2.fromOffset(8, 12),
 	BackgroundColor3 = UI.FIRE_RED,
 	Text = "🎯\nDISPARAR",
-	TextSize = 12,
+	TextSize = 11,
 	ZIndex = 10,
 }, shootHolder)
 addCorner(shootBtn, UDim.new(1, 0))
@@ -494,12 +506,12 @@ local shootStroke = addStroke(shootBtn, UI.TEXT_MAIN, 2)
 
 local pinBtn = makeButton({
 	Name = "CandadoDisparo",
-	Size = UDim2.fromOffset(30, 30),
+	Size = UDim2.fromOffset(28, 28),
 	AnchorPoint = Vector2.new(1, 0),
 	Position = UDim2.new(1, -2, 0, 0),
 	BackgroundColor3 = UI.PANEL_BG,
 	Text = "🔒",
-	TextSize = 14,
+	TextSize = 13,
 	ZIndex = 12,
 }, shootHolder)
 addCorner(pinBtn, UDim.new(1, 0))
@@ -576,34 +588,34 @@ end)
 refreshAimUI()
 
 --------------------------------------------------------------------
--- Vista secundaria: Lista de huevos + punto de inicio
+-- Vista secundaria: Huevos + Punto de Inicio
 --------------------------------------------------------------------
 local viewEggs = create("Frame", {
 	Name = "ViewEggs",
-	Size = UDim2.new(1, -16, 1, -54),
-	Position = UDim2.fromOffset(8, 48),
+	Size = UDim2.new(1, -12, 1, -46),
+	Position = UDim2.fromOffset(6, 42),
 	BackgroundTransparency = 1,
 	Visible = false,
 }, main)
 
 local backBtn = makeButton({
-	Size = UDim2.fromOffset(78, 28),
+	Size = UDim2.fromOffset(72, 26),
 	Position = UDim2.fromOffset(0, 0),
 	Text = "← Volver",
-	TextSize = 12,
+	TextSize = 11,
 }, viewEggs)
 
 local reloadBtn = makeButton({
-	Size = UDim2.fromOffset(78, 28),
+	Size = UDim2.fromOffset(72, 26),
 	AnchorPoint = Vector2.new(1, 0),
 	Position = UDim2.new(1, 0, 0, 0),
 	Text = "↻ Buscar",
-	TextSize = 12,
+	TextSize = 11,
 }, viewEggs)
 
 local homeBar = create("Frame", {
-	Size = UDim2.new(1, 0, 0, 32),
-	Position = UDim2.fromOffset(0, 34),
+	Size = UDim2.new(1, 0, 0, 28),
+	Position = UDim2.fromOffset(0, 30),
 	BackgroundColor3 = UI.CARD_BG,
 }, viewEggs)
 addCorner(homeBar, UDim.new(0, 8))
@@ -612,21 +624,21 @@ local saveHomeBtn = makeButton({
 	Size = UDim2.new(0.42, -4, 1, -4),
 	Position = UDim2.fromOffset(2, 2),
 	Text = "📍 Guardar",
-	TextSize = 12,
+	TextSize = 11,
 }, homeBar)
 
 local goHomeBtn = makeButton({
 	Size = UDim2.new(0.30, -4, 1, -4),
 	Position = UDim2.new(0.42, 2, 0, 2),
 	Text = "↩ Inicio",
-	TextSize = 12,
+	TextSize = 11,
 }, homeBar)
 
 local autoReturnBtn = makeButton({
 	Size = UDim2.new(0.28, -4, 1, -4),
 	AnchorPoint = Vector2.new(1, 0),
 	Position = UDim2.new(1, -2, 0, 2),
-	TextSize = 11,
+	TextSize = 10,
 }, homeBar)
 
 local function refreshHomeUI()
@@ -648,16 +660,17 @@ end)
 refreshHomeUI()
 
 local eggList = create("ScrollingFrame", {
-	Size = UDim2.new(1, 0, 1, -74),
-	Position = UDim2.fromOffset(0, 72),
+	Size = UDim2.new(1, 0, 1, -64),
+	Position = UDim2.fromOffset(0, 62),
 	BackgroundTransparency = 1,
 	BorderSizePixel = 0,
+	ScrollingEnabled = true,
 	ScrollBarThickness = 4,
 	ScrollBarImageColor3 = UI.ACCENT,
-	CanvasSize = UDim2.new(),
+	CanvasSize = UDim2.new(0, 0, 0, 0),
 	AutomaticCanvasSize = Enum.AutomaticSize.Y,
 }, viewEggs)
-create("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, eggList)
+create("UIListLayout", { Padding = UDim.new(0, 5), SortOrder = Enum.SortOrder.LayoutOrder }, eggList)
 
 local function getTargetCFrame(obj)
 	if obj:IsA("BasePart") then return obj.CFrame
@@ -859,14 +872,14 @@ local function fillEggs()
 
 	for i, itemData in ipairs(entries) do
 		local item = makeButton({
-			Size = UDim2.new(1, -4, 0, 46),
+			Size = UDim2.new(1, -4, 0, 44),
 			BackgroundColor3 = UI.CARD_BG,
 			Text = "",
 			LayoutOrder = i,
 		}, eggList)
-		addStroke(item, itemData.color, 1.4)
+		addStroke(item, itemData.color, 1.3)
 		makeLabel({
-			Size = UDim2.new(1, -16, 0, 22),
+			Size = UDim2.new(1, -14, 0, 20),
 			Position = UDim2.fromOffset(8, 3),
 			Text = itemData.title,
 			Font = Enum.Font.GothamBold,
@@ -874,10 +887,10 @@ local function fillEggs()
 			TextTruncate = Enum.TextTruncate.AtEnd,
 		}, item)
 		makeLabel({
-			Size = UDim2.new(1, -16, 0, 18),
-			Position = UDim2.fromOffset(8, 24),
+			Size = UDim2.new(1, -14, 0, 16),
+			Position = UDim2.fromOffset(8, 23),
 			Text = itemData.sub,
-			TextSize = 12,
+			TextSize = 11,
 			TextColor3 = UI.TEXT_MUTED,
 			TextTruncate = Enum.TextTruncate.AtEnd,
 		}, item)
@@ -898,7 +911,7 @@ end)
 reloadBtn.Activated:Connect(fillEggs)
 
 --------------------------------------------------------------------
--- Filtro de compañeros + detección de rivales
+-- Filtro estricto de compañeros + detección de rivales
 --------------------------------------------------------------------
 local function hasAllyKeyword(str)
 	if typeof(str) ~= "string" then return false end
@@ -1107,7 +1120,7 @@ local function updateAntennas(cam, rivalList, activePart)
 end
 
 --------------------------------------------------------------------
--- Disparo al tocar: apunta, dispara al instante y al 2do tiro, suelta cámara
+-- Disparo al tocar: apunta, toca sobre el rival y repite al 2do tiro
 --------------------------------------------------------------------
 local function equippedWeapon()
 	local c = player.Character
@@ -1116,6 +1129,27 @@ local function equippedWeapon()
 		if t:IsA("Tool") then return t end
 	end
 	return nil
+end
+
+local function tapOnScreenPoint(screenX, screenY)
+	local tool = equippedWeapon()
+	if tool then
+		pcall(function() tool:Activate() end)
+	end
+	if VirtualInputManager and screenX and screenY then
+		local cam = workspace.CurrentCamera
+		local vp = cam and cam.ViewportSize or Vector2.new(640, 360)
+		local tx = math.clamp(math.floor(screenX), 1, math.max(1, math.floor(vp.X - 1)))
+		local ty = math.clamp(math.floor(screenY), 1, math.max(1, math.floor(vp.Y - 1)))
+		pcall(function()
+			VirtualInputManager:SendMouseButtonEvent(tx, ty, 0, true, game, 1)
+			task.delay(0.03, function()
+				pcall(function()
+					VirtualInputManager:SendMouseButtonEvent(tx, ty, 0, false, game, 1)
+				end)
+			end)
+		end)
+	end
 end
 
 local pulseUntil = 0
@@ -1131,21 +1165,23 @@ local function snapToClosestAndFireOnce()
 	local rivals = rivalCandidates(originPos, CFG.AIM_MAX_DISTANCE)
 	local closest = rivals[1]
 
+	local shotX, shotY
 	if closest and cam then
 		currentAimedPart = closest.aimPart
 		pulseUntil = os.clock() + CFG.SNAP_PULSE_DURATION
 		local targetCF = CFrame.lookAt(cam.CFrame.Position, closest.aimPos)
 		cam.CFrame = state.strongLock and targetCF or cam.CFrame:Lerp(targetCF, 0.88)
-		targetStatusLbl.Text = "Disparo a " .. closest.name .. " (" .. state.aimPart .. ")"
+		local scr, onScreen = cam:WorldToViewportPoint(closest.aimPos)
+		if onScreen and scr.Z > 0 then
+			shotX, shotY = scr.X, scr.Y
+		end
+		targetStatusLbl.Text = "Toca sobre " .. closest.name .. " (" .. state.aimPart .. ")"
 	else
 		currentAimedPart = nil
-		targetStatusLbl.Text = "Sin rival válido cerca · Disparando"
+		targetStatusLbl.Text = "Sin rival válido cerca"
 	end
 
-	local tool = equippedWeapon()
-	if tool then
-		pcall(function() tool:Activate() end)
-	end
+	tapOnScreenPoint(shotX, shotY)
 	return closest
 end
 
@@ -1158,11 +1194,6 @@ local function aimAtClosestRivalAndFire()
 		if burstToken ~= myToken then return end
 		if closest then
 			snapToClosestAndFireOnce()
-		else
-			local tool = equippedWeapon()
-			if tool then
-				pcall(function() tool:Activate() end)
-			end
 		end
 	end)
 end
@@ -1186,20 +1217,20 @@ pcall(function() RunService:UnbindFromRenderStep(CFG.BIND_NAME) end)
 RunService:BindToRenderStep(CFG.BIND_NAME, Enum.RenderPriority.Camera.Value + 1, updateLoop)
 
 --------------------------------------------------------------------
--- Burbuja flotante y arrastre seguro
+-- Burbuja y arrastre seguro
 --------------------------------------------------------------------
 local bubble = makeButton({
 	Name = "Burbuja",
-	Size = UDim2.fromOffset(58, 58),
+	Size = UDim2.fromOffset(56, 56),
 	BackgroundColor3 = UI.PANEL_BG,
 	Text = "⚡",
-	TextSize = 26,
+	TextSize = 24,
 	TextColor3 = UI.ACCENT,
 	AutoButtonColor = false,
 	Visible = false,
 }, gui)
 addCorner(bubble, UDim.new(1, 0))
-addStroke(bubble, UI.ACCENT, 2)
+addStroke(bubble, UI.ACCENT, 1.8)
 
 local function clampPos(obj, x, y)
 	local screen = gui.AbsoluteSize
