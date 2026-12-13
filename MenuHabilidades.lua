@@ -1,8 +1,6 @@
 -- MenuHabilidades.lua
--- * Antenita SOLO a enemigos (nunca a compañeros)
--- * Autoapuntado moderado y preciso SOLO a enemigos visibles, fijando a la cabeza (Head)
--- * Fija al enemigo cuando apuntas/disparas con la cosita redonda y se queda ahí sin brincar entre blancos
--- * Mantiene velocidad, salto y huevos con regreso a inicio
+-- * Mantiene velocidad, salto, Aim controlado a cabeza de enemigos, antenita y huevos con regreso a inicio
+-- * Agrega: Sin Cooldown (intenta reducir/quitar enfriamientos en poderes equipados) y Carga al mantener presionado
 
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
@@ -24,8 +22,9 @@ end)
 local DEFAULT_SPEED = 16
 local DEFAULT_JUMP = 50
 local AIM_MAX_DISTANCE = 220
-local CROSSHAIR_LOCK_RADIUS = 42 -- qué tan cerca de la cosita redonda debe estar la cabeza del enemigo
+local CROSSHAIR_LOCK_RADIUS = 42
 local BIND_NAME = "MenuHabilidades_PreciseEnemyHeadAim"
+local POWER_BIND_NAME = "MenuHabilidades_PowerChargeAndCooldown"
 
 local ACCENT    = Color3.fromRGB(0, 200, 255)
 local BG        = Color3.fromRGB(22, 22, 32)
@@ -44,6 +43,8 @@ local state = {
 	antennaOn = false,
 	strongLock = true,
 	autoFireOnTap = true,
+	noCooldown = false,
+	holdCharge = false,
 	homeCFrame = nil,
 	returnOnEgg = true,
 	watchingEgg = false,
@@ -173,7 +174,7 @@ local gui = make("ScreenGui", {
 	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 }, playerGui)
 
-local MAIN_W, MAIN_H = 264, 380
+local MAIN_W, MAIN_H = 264, 434
 
 local main = make("Frame", {
 	Name = "Menu",
@@ -225,26 +226,26 @@ local viewEggs = make("Frame", {
 --------------------------------------------------------------------
 local function makeValueRow(y, labelText, valueKey, onKey, step, minV, maxV)
 	local row = make("Frame", {
-		Size = UDim2.new(1, -20, 0, 74),
+		Size = UDim2.new(1, -20, 0, 72),
 		Position = UDim2.fromOffset(10, y),
 		BackgroundColor3 = ROW_BG,
 	}, viewMain)
 	corner(row)
 
-	label({ Size = UDim2.new(1, -90, 0, 30), Position = UDim2.fromOffset(10, 4), Text = labelText }, row)
+	label({ Size = UDim2.new(1, -90, 0, 28), Position = UDim2.fromOffset(10, 4), Text = labelText }, row)
 
 	local toggle = button({
-		Size = UDim2.fromOffset(64, 26),
+		Size = UDim2.fromOffset(64, 24),
 		AnchorPoint = Vector2.new(1, 0),
 		Position = UDim2.new(1, -8, 0, 6),
-		TextSize = 14,
+		TextSize = 13,
 	}, row)
 
-	local minus = button({ Size = UDim2.fromOffset(40, 30), Position = UDim2.fromOffset(10, 38), Text = "−", TextSize = 20 }, row)
+	local minus = button({ Size = UDim2.fromOffset(40, 28), Position = UDim2.fromOffset(10, 36), Text = "−", TextSize = 20 }, row)
 
 	local box = make("TextBox", {
-		Size = UDim2.new(1, -120, 0, 30),
-		Position = UDim2.fromOffset(56, 38),
+		Size = UDim2.new(1, -120, 0, 28),
+		Position = UDim2.fromOffset(56, 36),
 		BackgroundColor3 = BTN_BG,
 		ClearTextOnFocus = false,
 		Font = Enum.Font.GothamBold,
@@ -254,9 +255,9 @@ local function makeValueRow(y, labelText, valueKey, onKey, step, minV, maxV)
 	corner(box, UDim.new(0, 8))
 
 	local plus = button({
-		Size = UDim2.fromOffset(40, 30),
+		Size = UDim2.fromOffset(40, 28),
 		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -10, 0, 38),
+		Position = UDim2.new(1, -10, 0, 36),
 		Text = "+",
 		TextSize = 20,
 	}, row)
@@ -287,16 +288,16 @@ local function makeValueRow(y, labelText, valueKey, onKey, step, minV, maxV)
 end
 
 makeValueRow(6,  "🏃 Velocidad", "speed", "speedOn", 6,  0, 500)
-makeValueRow(88, "🦘 Salto",     "jump",  "jumpOn",  20, 0, 600)
+makeValueRow(84, "🦘 Salto",     "jump",  "jumpOn",  20, 0, 600)
 
 -- Fila: apuntado moderado a cabeza de enemigos + antenita solo a enemigos
 local aimRow = make("Frame", {
-	Size = UDim2.new(1, -20, 0, 104),
-	Position = UDim2.fromOffset(10, 170),
+	Size = UDim2.new(1, -20, 0, 102),
+	Position = UDim2.fromOffset(10, 162),
 	BackgroundColor3 = ROW_BG,
 }, viewMain)
 corner(aimRow)
-label({ Size = UDim2.new(1, -90, 0, 26), Position = UDim2.fromOffset(10, 4), Text = "🎯 Aim Preciso Cabeza" }, aimRow)
+label({ Size = UDim2.new(1, -90, 0, 24), Position = UDim2.fromOffset(10, 4), Text = "🎯 Aim Preciso Cabeza" }, aimRow)
 
 local aimToggle = button({
 	Size = UDim2.fromOffset(64, 24),
@@ -306,34 +307,34 @@ local aimToggle = button({
 }, aimRow)
 
 local antennaBtn = button({
-	Size = UDim2.new(0.5, -12, 0, 24),
-	Position = UDim2.fromOffset(10, 32),
+	Size = UDim2.new(0.5, -12, 0, 22),
+	Position = UDim2.fromOffset(10, 30),
 	TextSize = 11,
 }, aimRow)
 
 local lockBtn = button({
-	Size = UDim2.new(0.5, -12, 0, 24),
+	Size = UDim2.new(0.5, -12, 0, 22),
 	AnchorPoint = Vector2.new(1, 0),
-	Position = UDim2.new(1, -10, 0, 32),
+	Position = UDim2.new(1, -10, 0, 30),
 	TextSize = 11,
 }, aimRow)
 
 local fireBtn = button({
 	Size = UDim2.new(1, -20, 0, 22),
-	Position = UDim2.fromOffset(10, 60),
+	Position = UDim2.fromOffset(10, 56),
 	TextSize = 11,
 }, aimRow)
 
 local targetStatusLbl = label({
 	Size = UDim2.new(1, -20, 0, 16),
-	Position = UDim2.fromOffset(10, 84),
+	Position = UDim2.fromOffset(10, 81),
 	Text = "Apunta con la cosita redonda a un enemigo visible",
 	TextSize = 11,
 	TextColor3 = Color3.fromRGB(185, 195, 215),
 	TextTruncate = Enum.TextTruncate.AtEnd,
 }, aimRow)
 
-local lockedTarget -- { model, root, head, name, player }
+local lockedTarget
 
 local function clearLockedTarget()
 	lockedTarget = nil
@@ -352,14 +353,16 @@ local function refreshAim()
 	lockBtn.Text = state.strongLock and "Pegado: Fuerte" or "Pegado: Suave"
 	fireBtn.Text = state.autoFireOnTap and "AutoDisparo: ON" or "AutoDisparo: OFF"
 	fireBtn.BackgroundColor3 = state.autoFireOnTap and ON_COLOR or BTN_BG
-	if not state.aimOn then
-		clearLockedTarget()
-	end
 end
 
 aimToggle.Activated:Connect(function()
 	state.aimOn = not state.aimOn
 	refreshAim()
+	if state.aimOn then
+		targetStatusLbl.Text = "Apunta con la cosita redonda a un enemigo visible"
+	else
+		clearLockedTarget()
+	end
 end)
 antennaBtn.Activated:Connect(function()
 	state.antennaOn = not state.antennaOn
@@ -375,10 +378,49 @@ fireBtn.Activated:Connect(function()
 end)
 refreshAim()
 
+-- Fila: poderes / sin cooldown / carga al mantener presionado
+local powerRow = make("Frame", {
+	Size = UDim2.new(1, -20, 0, 62),
+	Position = UDim2.fromOffset(10, 270),
+	BackgroundColor3 = ROW_BG,
+}, viewMain)
+corner(powerRow)
+label({ Size = UDim2.new(1, -20, 0, 22), Position = UDim2.fromOffset(10, 4), Text = "✨ Poderes" }, powerRow)
+
+local noCdBtn = button({
+	Size = UDim2.new(0.5, -12, 0, 26),
+	Position = UDim2.fromOffset(10, 30),
+	TextSize = 11,
+}, powerRow)
+
+local holdChargeBtn = button({
+	Size = UDim2.new(0.5, -12, 0, 26),
+	AnchorPoint = Vector2.new(1, 0),
+	Position = UDim2.new(1, -10, 0, 30),
+	TextSize = 11,
+}, powerRow)
+
+local function refreshPowerUI()
+	noCdBtn.Text = state.noCooldown and "⚡ Sin CD: ON" or "⚡ Sin CD: OFF"
+	noCdBtn.BackgroundColor3 = state.noCooldown and ON_COLOR or BTN_BG
+	holdChargeBtn.Text = state.holdCharge and "🔥 Cargar Hold: ON" or "🔥 Cargar Hold: OFF"
+	holdChargeBtn.BackgroundColor3 = state.holdCharge and ON_COLOR or BTN_BG
+end
+
+noCdBtn.Activated:Connect(function()
+	state.noCooldown = not state.noCooldown
+	refreshPowerUI()
+end)
+holdChargeBtn.Activated:Connect(function()
+	state.holdCharge = not state.holdCharge
+	refreshPowerUI()
+end)
+refreshPowerUI()
+
 -- Fila: abrir lista de huevos
 local eggsBtn = button({
 	Size = UDim2.new(1, -20, 0, 40),
-	Position = UDim2.fromOffset(10, 284),
+	Position = UDim2.fromOffset(10, 340),
 	Text = "🥚 Teletransporte a huevos",
 	BackgroundColor3 = ROW_BG,
 }, viewMain)
@@ -1024,7 +1066,6 @@ local function isHeadVisibleFrom(originPos, headPart, ignoreList)
 	return res == nil or res.Instance:IsDescendantOf(headPart.Parent)
 end
 
--- Solo selecciona al enemigo visible cuando tu cosita redonda está encima de él
 local function pickVisibleEnemyUnderCrosshair(cam, originPos, listCandidates, ignore)
 	if not cam then return nil end
 	local center = Vector2.new(cam.ViewportSize.X * 0.5, cam.ViewportSize.Y * 0.5)
@@ -1114,7 +1155,6 @@ local function updatePreciseEnemyHeadAim()
 		clearLockedTarget()
 	end
 
-	-- Engancha solo cuando la cosita redonda está sobre un enemigo visible
 	if not lockedTarget then
 		local aimedEnemy = pickVisibleEnemyUnderCrosshair(cam, originPos, listCandidates, ignore)
 		if aimedEnemy then
@@ -1177,6 +1217,62 @@ end
 
 pcall(function() RunService:UnbindFromRenderStep(BIND_NAME) end)
 RunService:BindToRenderStep(BIND_NAME, Enum.RenderPriority.Camera.Value + 1, updatePreciseEnemyHeadAim)
+
+--------------------------------------------------------------------
+-- Sin Cooldown y Carga al mantener presionado en poderes/herramientas
+--------------------------------------------------------------------
+local function isCooldownName(nameStr)
+	if typeof(nameStr) ~= "string" then return false end
+	local l = string.lower(nameStr)
+	return string.find(l, "cooldown") ~= nil
+		or string.find(l, "cd") ~= nil
+		or string.find(l, "reload") ~= nil
+		or string.find(l, "debounce") ~= nil
+end
+
+local function clearCooldownsOnObject(inst)
+	if not inst then return end
+	for attrName, attrVal in pairs(inst:GetAttributes()) do
+		if isCooldownName(attrName) and typeof(attrVal) == "number" and attrVal > 0 then
+			pcall(function()
+				inst:SetAttribute(attrName, 0)
+			end)
+		end
+	end
+	for _, desc in ipairs(inst:GetDescendants()) do
+		if desc:IsA("NumberValue") or desc:IsA("IntValue") then
+			if isCooldownName(desc.Name) and desc.Value > 0 then
+				pcall(function() desc.Value = 0 end)
+			end
+		elseif desc:IsA("BoolValue") then
+			if isCooldownName(desc.Name) and desc.Value == true then
+				pcall(function() desc.Value = false end)
+			end
+		end
+	end
+end
+
+local lastChargePulse = 0
+local function updatePowerMods()
+	local tool = equippedWeapon()
+	if state.noCooldown then
+		clearCooldownsOnObject(tool)
+		clearCooldownsOnObject(player.Character)
+	end
+
+	if state.holdCharge and isEngaging and tool then
+		local now = os.clock()
+		if now - lastChargePulse >= 0.14 then
+			lastChargePulse = now
+			pcall(function()
+				tool:Activate()
+			end)
+		end
+	end
+end
+
+pcall(function() RunService:UnbindFromRenderStep(POWER_BIND_NAME) end)
+RunService:BindToRenderStep(POWER_BIND_NAME, Enum.RenderPriority.Camera.Value + 2, updatePowerMods)
 
 --------------------------------------------------------------------
 -- Circulito flotante y arrastre
