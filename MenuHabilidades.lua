@@ -1,17 +1,12 @@
 -- MenuHabilidades.lua
--- * Toca directamente sobre la posición en pantalla del rival (nunca compañeros) al 1er y 2do tiro
--- * Suelta la cámara tras el pulso de disparo para no bloquear el movimiento
--- * Interfaz compacta con scroll + botón flotante "🎯 DISPARAR" con candado 🔒/🔓
+-- * Mismo panel de opciones con selector de modo: "Todo Juego" y "Duels"
+-- * Muestra nombres de objetivos en ambos modos (Todo Juego y Duels) y excluye compañeros
+-- * Botón flotante "🎯 DISPARAR" con candado 🔒/🔓: dispara al 1er y 2do tiro sin dejarte quieto si fallas
 
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-
-local VirtualInputManager
-pcall(function()
-	VirtualInputManager = game:GetService("VirtualInputManager")
-end)
 
 local player = Players.LocalPlayer
 if not player then return end
@@ -23,15 +18,16 @@ pcall(function()
 end)
 
 --------------------------------------------------------------------
--- Configuración
+-- Configuración y paleta visual
 --------------------------------------------------------------------
 local CFG = {
 	DEFAULT_SPEED = 16,
 	DEFAULT_JUMP = 50,
-	AIM_MAX_DISTANCE = 250,
-	ANTENNA_MAX_DISTANCE = 115,
+	AIM_MAX_DISTANCE_ALL = 250,
+	AIM_MAX_DISTANCE_DUELS = 320,
+	ANTENNA_MAX_DISTANCE = 130,
 	SECOND_SHOT_DELAY = 0.11,
-	SNAP_PULSE_DURATION = 0.06,
+	SNAP_PULSE_DURATION = 0.04,
 	BIND_NAME = "MenuHabilidades_RenderLoop",
 }
 
@@ -40,6 +36,7 @@ local UI = {
 	CARD_BG    = Color3.fromRGB(26, 29, 44),
 	BTN_BG     = Color3.fromRGB(40, 45, 66),
 	ACCENT     = Color3.fromRGB(0, 210, 255),
+	DUELS_C    = Color3.fromRGB(255, 145, 45),
 	ON_COLOR   = Color3.fromRGB(0, 195, 115),
 	OFF_COLOR  = Color3.fromRGB(165, 52, 65),
 	FIRE_RED   = Color3.fromRGB(245, 58, 72),
@@ -52,7 +49,8 @@ local state = {
 	speedOn = false, speed = 36,
 	jumpOn  = false, jump  = 140,
 	aimOn   = false,
-	aimPart = "Cuerpo", -- "Cabeza" o "Cuerpo"
+	aimMode = "Todo Juego", -- "Todo Juego" o "Duels"
+	aimPart = "Cuerpo",     -- "Cabeza" o "Cuerpo"
 	antennaOn = false,
 	strongLock = true,
 	shootButtonLocked = true,
@@ -140,7 +138,7 @@ local function returnToHome()
 end
 
 --------------------------------------------------------------------
--- Helpers UI
+-- Constructores limpios de UI
 --------------------------------------------------------------------
 local function create(class, props, parent)
 	local obj = Instance.new(class)
@@ -197,7 +195,7 @@ local function makeSectionTitle(text, parent)
 end
 
 --------------------------------------------------------------------
--- Ventana adaptada a pantalla + scroll táctil real
+-- Panel principal con scroll táctil funcional
 --------------------------------------------------------------------
 local oldGui = playerGui:FindFirstChild("MenuHabilidades")
 if oldGui then oldGui:Destroy() end
@@ -211,8 +209,8 @@ local gui = create("ScreenGui", {
 }, playerGui)
 
 local screenH = gui.AbsoluteSize.Y
-local panelH = math.clamp(math.floor(screenH * 0.78), 270, 410)
-local panelW = 264
+local panelH = math.clamp(math.floor(screenH * 0.78), 270, 420)
+local panelW = 268
 
 local main = create("Frame", {
 	Name = "Menu",
@@ -233,7 +231,7 @@ local header = create("Frame", {
 addCorner(header, UDim.new(0, 14))
 
 makeLabel({
-	Size = UDim2.new(1, -104, 1, 0),
+	Size = UDim2.new(1, -112, 1, 0),
 	Position = UDim2.fromOffset(12, 0),
 	Text = "⚡ Habilidades",
 	Font = Enum.Font.GothamBold,
@@ -241,7 +239,7 @@ makeLabel({
 }, header)
 
 local aimPill = makeLabel({
-	Size = UDim2.fromOffset(56, 20),
+	Size = UDim2.fromOffset(64, 20),
 	AnchorPoint = Vector2.new(1, 0.5),
 	Position = UDim2.new(1, -42, 0.5, 0),
 	BackgroundTransparency = 0,
@@ -383,11 +381,11 @@ createStatRow(16, "🏃 Velocidad", "speed", "speedOn", 6,  0, 500)
 createStatRow(76, "🦘 Salto",     "jump",  "jumpOn",  20, 0, 600)
 
 --------------------------------------------------------------------
--- Sección 2: Combate y Disparo
+-- Sección 2: Combate y Disparo (mismo panel para Todo Juego y Duels)
 --------------------------------------------------------------------
 local aimSection = create("Frame", {
 	Name = "SectionCombate",
-	Size = UDim2.new(1, -4, 0, 128),
+	Size = UDim2.new(1, -4, 0, 154),
 	BackgroundColor3 = UI.CARD_BG,
 	LayoutOrder = 2,
 }, viewMain)
@@ -417,36 +415,42 @@ local aimToggle = makeButton({
 	TextSize = 11,
 }, aimPad)
 
+local modeBtn = makeButton({
+	Size = UDim2.new(1, 0, 0, 24),
+	Position = UDim2.fromOffset(0, 39),
+	TextSize = 11,
+}, aimPad)
+
 local partBtn = makeButton({
 	Size = UDim2.new(0.5, -3, 0, 24),
-	Position = UDim2.fromOffset(0, 40),
+	Position = UDim2.fromOffset(0, 67),
 	TextSize = 11,
 }, aimPad)
 
 local antennaBtn = makeButton({
 	Size = UDim2.new(0.5, -3, 0, 24),
 	AnchorPoint = Vector2.new(1, 0),
-	Position = UDim2.new(1, 0, 0, 40),
+	Position = UDim2.new(1, 0, 0, 67),
 	TextSize = 11,
 }, aimPad)
 
 local lockBtn = makeButton({
 	Size = UDim2.new(0.5, -3, 0, 24),
-	Position = UDim2.fromOffset(0, 68),
+	Position = UDim2.fromOffset(0, 95),
 	TextSize = 11,
 }, aimPad)
 
 local pinToggleRowBtn = makeButton({
 	Size = UDim2.new(0.5, -3, 0, 24),
 	AnchorPoint = Vector2.new(1, 0),
-	Position = UDim2.new(1, 0, 0, 68),
+	Position = UDim2.new(1, 0, 0, 95),
 	TextSize = 11,
 }, aimPad)
 
 local targetStatusLbl = makeLabel({
 	Size = UDim2.new(1, -2, 0, 22),
-	Position = UDim2.fromOffset(2, 95),
-	Text = "Toca DISPARAR: toca sobre el rival al 1er y 2do tiro",
+	Position = UDim2.fromOffset(2, 122),
+	Text = "Modo: Todo Juego · Nombres activos",
 	TextSize = 11,
 	TextWrapped = true,
 	TextColor3 = UI.TEXT_MUTED,
@@ -534,10 +538,16 @@ local function refreshPinUI()
 end
 
 local function refreshAimUI()
+	local isDuels = (state.aimMode == "Duels")
+
 	aimToggle.Text = state.aimOn and "ON" or "OFF"
 	aimToggle.BackgroundColor3 = state.aimOn and UI.ON_COLOR or UI.OFF_COLOR
-	aimPill.Text = state.aimOn and "AIM ON" or "AIM OFF"
-	aimPill.BackgroundColor3 = state.aimOn and UI.ON_COLOR or UI.OFF_COLOR
+	aimPill.Text = state.aimOn and (isDuels and "DUELS ON" or "ALL ON") or "AIM OFF"
+	aimPill.BackgroundColor3 = state.aimOn and (isDuels and UI.DUELS_C or UI.ON_COLOR) or UI.OFF_COLOR
+
+	modeBtn.Text = isDuels and "⚔️ Autoapuntado: Duels" or "🌐 Autoapuntado: Todo Juego"
+	modeBtn.BackgroundColor3 = isDuels and UI.DUELS_C or UI.BTN_BG
+	modeBtn.TextColor3 = isDuels and UI.PANEL_BG or UI.TEXT_MAIN
 
 	partBtn.Text = state.aimPart == "Cabeza" and "🎯 Zona: Cabeza" or "🛡️ Zona: Cuerpo"
 	partBtn.BackgroundColor3 = state.aimPart == "Cabeza" and UI.BTN_BG or UI.ACCENT
@@ -551,9 +561,9 @@ local function refreshAimUI()
 	refreshPinUI()
 
 	if state.aimOn then
-		targetStatusLbl.Text = "Zona: " .. state.aimPart .. " · Toca DISPARAR"
+		targetStatusLbl.Text = state.aimMode .. " · " .. state.aimPart .. " · Toca DISPARAR"
 	else
-		targetStatusLbl.Text = "Activa Aim para mostrar el botón DISPARAR"
+		targetStatusLbl.Text = "Modo: " .. state.aimMode .. " · Activa Aim para disparar"
 	end
 end
 
@@ -567,6 +577,11 @@ pinToggleRowBtn.Activated:Connect(toggleShootButtonLock)
 
 aimToggle.Activated:Connect(function()
 	state.aimOn = not state.aimOn
+	refreshAimUI()
+end)
+
+modeBtn.Activated:Connect(function()
+	state.aimMode = (state.aimMode == "Todo Juego") and "Duels" or "Todo Juego"
 	refreshAimUI()
 end)
 
@@ -911,7 +926,7 @@ end)
 reloadBtn.Activated:Connect(fillEggs)
 
 --------------------------------------------------------------------
--- Filtro estricto de compañeros + detección de rivales
+-- Filtro de compañeros + detección de rivales (Todo Juego y Duels)
 --------------------------------------------------------------------
 local function hasAllyKeyword(str)
 	if typeof(str) ~= "string" then return false end
@@ -963,6 +978,13 @@ local function isAllyInstance(inst)
 	return false
 end
 
+local function cleanTargetName(rawName, isPlayer)
+	if typeof(rawName) == "string" and rawName ~= "" then
+		return rawName
+	end
+	return isPlayer and "Rival" or "Objetivo"
+end
+
 local function getAimPointForModel(model)
 	if not model or isAllyInstance(model) then return nil, nil end
 	if state.aimPart == "Cabeza" then
@@ -978,8 +1000,9 @@ local function getAimPointForModel(model)
 	return nil, nil
 end
 
-local function rivalCandidates(originPos, maxDist)
+local function rivalCandidates(originPos, maxDist, mode)
 	local out, seenModels = {}, {}
+	local isDuels = (mode == "Duels")
 
 	for _, p in ipairs(Players:GetPlayers()) do
 		if p ~= player and not isSameTeamPlayer(p) then
@@ -992,9 +1015,16 @@ local function rivalCandidates(originPos, maxDist)
 					local d = (pos - originPos).Magnitude
 					if d <= maxDist then
 						seenModels[c] = true
+						local labelName = cleanTargetName(p.DisplayName ~= "" and p.DisplayName or p.Name, true)
 						table.insert(out, {
-							model = c, root = r, aimPart = part, aimPos = pos,
-							name = p.DisplayName, player = p, dist = d,
+							model = c,
+							root = r,
+							aimPart = part,
+							aimPos = pos,
+							name = isDuels and ("⚔️ " .. labelName) or labelName,
+							player = p,
+							dist = d,
+							priority = isDuels and 0 or 1,
 						})
 					end
 				end
@@ -1002,32 +1032,45 @@ local function rivalCandidates(originPos, maxDist)
 		end
 	end
 
-	for _, desc in ipairs(workspace:GetDescendants()) do
-		if desc:IsA("Humanoid") and desc.Health > 0 then
-			local m = desc.Parent
-			if m and m:IsA("Model") and not seenModels[m] and m ~= player.Character and not isAllyInstance(m) then
-				local r = m:FindFirstChild("HumanoidRootPart") or m.PrimaryPart
-				local part, pos = getAimPointForModel(m)
-				if r and part and pos then
-					local d = (pos - originPos).Magnitude
-					if d <= maxDist then
-						seenModels[m] = true
-						table.insert(out, {
-							model = m, root = r, aimPart = part, aimPos = pos,
-							name = m.Name, player = nil, dist = d,
-						})
+	-- En "Todo Juego" también incluye NPCs humanoides no aliados; en "Duels" prioriza jugadores de duelo
+	if not isDuels or #out == 0 then
+		for _, desc in ipairs(workspace:GetDescendants()) do
+			if desc:IsA("Humanoid") and desc.Health > 0 then
+				local m = desc.Parent
+				if m and m:IsA("Model") and not seenModels[m] and m ~= player.Character and not isAllyInstance(m) then
+					local r = m:FindFirstChild("HumanoidRootPart") or m.PrimaryPart
+					local part, pos = getAimPointForModel(m)
+					if r and part and pos then
+						local d = (pos - originPos).Magnitude
+						if d <= maxDist then
+							seenModels[m] = true
+							local npcName = cleanTargetName(m.Name, false)
+							table.insert(out, {
+								model = m,
+								root = r,
+								aimPart = part,
+								aimPos = pos,
+								name = isDuels and ("⚔️ " .. npcName) or npcName,
+								player = nil,
+								dist = d,
+								priority = 2,
+							})
+						end
 					end
 				end
 			end
 		end
 	end
 
-	table.sort(out, function(a, b) return a.dist < b.dist end)
+	table.sort(out, function(a, b)
+		if a.priority ~= b.priority then return a.priority < b.priority end
+		return a.dist < b.dist
+	end)
 	return out
 end
 
 --------------------------------------------------------------------
--- Antena
+-- Antena con nombres en Todo Juego y Duels
 --------------------------------------------------------------------
 local antennaLayer = create("Frame", {
 	Name = "Antenitas",
@@ -1050,7 +1093,7 @@ local function getTracer(idx)
 		Visible = false,
 	}, antennaLayer)
 	local tag = makeLabel({
-		Size = UDim2.fromOffset(110, 14),
+		Size = UDim2.fromOffset(130, 14),
 		AnchorPoint = Vector2.new(0.5, 1),
 		TextSize = 10,
 		Font = Enum.Font.GothamBold,
@@ -1081,6 +1124,7 @@ local function updateAntennas(cam, rivalList, activePart)
 	local screenSize = cam.ViewportSize
 	local origin2D = Vector2.new(screenSize.X * 0.5, screenSize.Y * 0.85)
 	local maxCount = math.max(#tracerPool, #rivalList)
+	local modeTag = (state.aimMode == "Duels") and "[Duel] " or "[All] "
 
 	for i = 1, maxCount do
 		local entry = getTracer(i)
@@ -1102,7 +1146,7 @@ local function updateAntennas(cam, rivalList, activePart)
 					entry.tag.Visible = false
 				else
 					local isLocked = (activePart == obj.aimPart)
-					local col = isLocked and UI.FIRE_RED or UI.ANTENNA_C
+					local col = isLocked and UI.FIRE_RED or ((state.aimMode == "Duels") and UI.DUELS_C or UI.ANTENNA_C)
 					entry.line.Visible = true
 					entry.line.BackgroundColor3 = col
 					entry.line.Size = UDim2.fromOffset(distPx, isLocked and 2.5 or 1.5)
@@ -1112,7 +1156,7 @@ local function updateAntennas(cam, rivalList, activePart)
 					entry.tag.Visible = true
 					entry.tag.TextColor3 = col
 					entry.tag.Position = UDim2.fromOffset(target2D.X, math.max(16, target2D.Y - 8))
-					entry.tag.Text = obj.name .. " " .. math.floor(obj.dist) .. "m"
+					entry.tag.Text = modeTag .. obj.name .. " " .. math.floor(obj.dist) .. "m"
 				end
 			end
 		end
@@ -1120,7 +1164,7 @@ local function updateAntennas(cam, rivalList, activePart)
 end
 
 --------------------------------------------------------------------
--- Disparo al tocar: apunta, toca sobre el rival y repite al 2do tiro
+-- Disparo al 1er y 2do tiro (Todo Juego y Duels) sin congelarte
 --------------------------------------------------------------------
 local function equippedWeapon()
 	local c = player.Character
@@ -1131,24 +1175,10 @@ local function equippedWeapon()
 	return nil
 end
 
-local function tapOnScreenPoint(screenX, screenY)
+local function activateWeaponOnly()
 	local tool = equippedWeapon()
 	if tool then
 		pcall(function() tool:Activate() end)
-	end
-	if VirtualInputManager and screenX and screenY then
-		local cam = workspace.CurrentCamera
-		local vp = cam and cam.ViewportSize or Vector2.new(640, 360)
-		local tx = math.clamp(math.floor(screenX), 1, math.max(1, math.floor(vp.X - 1)))
-		local ty = math.clamp(math.floor(screenY), 1, math.max(1, math.floor(vp.Y - 1)))
-		pcall(function()
-			VirtualInputManager:SendMouseButtonEvent(tx, ty, 0, true, game, 1)
-			task.delay(0.03, function()
-				pcall(function()
-					VirtualInputManager:SendMouseButtonEvent(tx, ty, 0, false, game, 1)
-				end)
-			end)
-		end)
 	end
 end
 
@@ -1156,32 +1186,35 @@ local pulseUntil = 0
 local currentAimedPart = nil
 local burstToken = 0
 
+local function activeAimDistance()
+	return (state.aimMode == "Duels") and CFG.AIM_MAX_DISTANCE_DUELS or CFG.AIM_MAX_DISTANCE_ALL
+end
+
 local function snapToClosestAndFireOnce()
 	local root = rootPart()
 	local cam = workspace.CurrentCamera
 	if not root then return nil end
 
 	local originPos = (cam and cam.CFrame.Position) or (root.Position + Vector3.new(0, 1.5, 0))
-	local rivals = rivalCandidates(originPos, CFG.AIM_MAX_DISTANCE)
+	local rivals = rivalCandidates(originPos, activeAimDistance(), state.aimMode)
 	local closest = rivals[1]
 
-	local shotX, shotY
-	if closest and cam then
+	if not closest then
+		currentAimedPart = nil
+		targetStatusLbl.Text = state.aimMode .. " · Sin rival · Sigue moviéndote"
+		return nil
+	end
+
+	if cam then
 		currentAimedPart = closest.aimPart
 		pulseUntil = os.clock() + CFG.SNAP_PULSE_DURATION
 		local targetCF = CFrame.lookAt(cam.CFrame.Position, closest.aimPos)
-		cam.CFrame = state.strongLock and targetCF or cam.CFrame:Lerp(targetCF, 0.88)
-		local scr, onScreen = cam:WorldToViewportPoint(closest.aimPos)
-		if onScreen and scr.Z > 0 then
-			shotX, shotY = scr.X, scr.Y
-		end
-		targetStatusLbl.Text = "Toca sobre " .. closest.name .. " (" .. state.aimPart .. ")"
-	else
-		currentAimedPart = nil
-		targetStatusLbl.Text = "Sin rival válido cerca"
+		local lerpAlpha = (state.aimMode == "Duels") and 1 or (state.strongLock and 1 or 0.88)
+		cam.CFrame = (lerpAlpha >= 1) and targetCF or cam.CFrame:Lerp(targetCF, lerpAlpha)
 	end
 
-	tapOnScreenPoint(shotX, shotY)
+	targetStatusLbl.Text = state.aimMode .. " · " .. closest.name .. " (" .. state.aimPart .. ")"
+	activateWeaponOnly()
 	return closest
 end
 
@@ -1189,12 +1222,11 @@ local function aimAtClosestRivalAndFire()
 	burstToken += 1
 	local myToken = burstToken
 	local closest = snapToClosestAndFireOnce()
+	if not closest then return end
 
 	task.delay(CFG.SECOND_SHOT_DELAY, function()
 		if burstToken ~= myToken then return end
-		if closest then
-			snapToClosestAndFireOnce()
-		end
+		snapToClosestAndFireOnce()
 	end)
 end
 
@@ -1206,7 +1238,7 @@ local function updateLoop()
 		return
 	end
 
-	local antennaCandidates = rivalCandidates(cam.CFrame.Position, CFG.ANTENNA_MAX_DISTANCE)
+	local antennaCandidates = rivalCandidates(cam.CFrame.Position, CFG.ANTENNA_MAX_DISTANCE, state.aimMode)
 	if os.clock() > pulseUntil then
 		currentAimedPart = nil
 	end
