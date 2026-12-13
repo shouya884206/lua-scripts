@@ -1,12 +1,16 @@
 -- MenuHabilidades.lua
--- * Ventana más ancha con 3 casillas superiores en fila: [Movimiento] [Autoapuntado] [Robar Huevo]
--- * Cada pestaña muestra SOLO su propia interfaz limpia y completa
--- * Autoapuntado con modos "Todo Juego" y "Duels", nombres visibles, sin apuntar a compañeros ni dejarte quieto
+-- * Filtro estricto para NO apuntar a compañeros (equipos, atributos, carpetas y etiquetas)
+-- * Disparo mejorado: equipa arma si hace falta, apunta al rival y dispara al 1er y 2do tiro sin dejarte quieto
+-- * Ventana ancha con 3 pestañas superiores: [Movimiento] [Autoapuntado] [Robar Huevo]
 
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local VirtualInputManager
+pcall(function()
+	VirtualInputManager = game:GetService("VirtualInputManager")
+end)
 
 local player = Players.LocalPlayer
 if not player then return end
@@ -23,11 +27,11 @@ end)
 local CFG = {
 	DEFAULT_SPEED = 16,
 	DEFAULT_JUMP = 50,
-	AIM_MAX_DISTANCE_ALL = 250,
-	AIM_MAX_DISTANCE_DUELS = 320,
-	ANTENNA_MAX_DISTANCE = 130,
+	AIM_MAX_DISTANCE_ALL = 260,
+	AIM_MAX_DISTANCE_DUELS = 340,
+	ANTENNA_MAX_DISTANCE = 140,
 	SECOND_SHOT_DELAY = 0.11,
-	SNAP_PULSE_DURATION = 0.04,
+	SNAP_PULSE_DURATION = 0.05,
 	BIND_NAME = "MenuHabilidades_RenderLoop",
 }
 
@@ -46,7 +50,7 @@ local UI = {
 }
 
 local state = {
-	activeTab = "Movimiento", -- "Movimiento" | "Autoapuntado" | "Robar Huevo"
+	activeTab = "Movimiento",
 	speedOn = false, speed = 36,
 	jumpOn  = false, jump  = 140,
 	aimOn   = false,
@@ -254,7 +258,6 @@ local minBtn = makeButton({
 	TextSize = 18,
 }, header)
 
--- Fila superior con las 3 casillas: Movimiento | Autoapuntado | Robar Huevo
 local tabBar = create("Frame", {
 	Name = "TopTabs",
 	Size = UDim2.new(1, -14, 0, 32),
@@ -293,7 +296,7 @@ local contentArea = create("Frame", {
 }, main)
 
 --------------------------------------------------------------------
--- 1. INTERFAZ EXCLUSIVA DE MOVIMIENTO
+-- 1. INTERFAZ MOVIMIENTO
 --------------------------------------------------------------------
 local panelMove = create("ScrollingFrame", {
 	Name = "PanelMovimiento",
@@ -393,7 +396,7 @@ createStatCard(1, "🏃 Velocidad de correr", "speed", "speedOn", 6,  0, 500)
 createStatCard(2, "🦘 Velocidad de saltar", "jump",  "jumpOn",  20, 0, 600)
 
 --------------------------------------------------------------------
--- 2. INTERFAZ EXCLUSIVA DE AUTOAPUNTADO (Todo Juego y Duels)
+-- 2. INTERFAZ AUTOAPUNTADO
 --------------------------------------------------------------------
 local panelAim = create("ScrollingFrame", {
 	Name = "PanelAutoapuntado",
@@ -480,14 +483,14 @@ local pinToggleRowBtn = makeButton({
 local targetStatusLbl = makeLabel({
 	Size = UDim2.new(1, -16, 0, 36),
 	Position = UDim2.fromOffset(10, 132),
-	Text = "Modo: Todo Juego · Nombres activos",
+	Text = "Modo: Todo Juego · Excluye compañeros",
 	TextSize = 11,
 	TextWrapped = true,
 	TextColor3 = UI.TEXT_MUTED,
 }, aimCard)
 
 --------------------------------------------------------------------
--- 3. INTERFAZ EXCLUSIVA DE ROBAR HUEVO
+-- 3. INTERFAZ ROBAR HUEVO
 --------------------------------------------------------------------
 local panelEgg = create("Frame", {
 	Name = "PanelRobarHuevo",
@@ -551,7 +554,7 @@ local eggList = create("ScrollingFrame", {
 create("UIListLayout", { Padding = UDim.new(0, 5), SortOrder = Enum.SortOrder.LayoutOrder }, eggList)
 
 --------------------------------------------------------------------
--- Cambio exclusivo entre las 3 pestañas superiores
+-- Pestañas superiores
 --------------------------------------------------------------------
 local function setActiveTab(tabName)
 	state.activeTab = tabName
@@ -571,9 +574,7 @@ end
 
 tabMoveBtn.Activated:Connect(function() setActiveTab("Movimiento") end)
 tabAimBtn.Activated:Connect(function() setActiveTab("Autoapuntado") end)
-tabEggBtn.Activated:Connect(function()
-	setActiveTab("Robar Huevo")
-end)
+tabEggBtn.Activated:Connect(function() setActiveTab("Robar Huevo") end)
 
 --------------------------------------------------------------------
 -- Botón flotante "🎯 DISPARAR" + candado 🔒/🔓
@@ -654,9 +655,9 @@ local function refreshAimUI()
 	refreshPinUI()
 
 	if isDuels then
-		targetStatusLbl.Text = "Duels · Prioriza rival directo · Zona: " .. state.aimPart .. " · Muestra nombres"
+		targetStatusLbl.Text = "Duels · Prioriza rival directo · Zona: " .. state.aimPart .. " · Sin compañeros"
 	else
-		targetStatusLbl.Text = "Todo Juego · Rivales y NPCs · Zona: " .. state.aimPart .. " · Muestra nombres"
+		targetStatusLbl.Text = "Todo Juego · Rivales y NPCs · Zona: " .. state.aimPart .. " · Sin compañeros"
 	end
 end
 
@@ -702,7 +703,7 @@ refreshAimUI()
 setActiveTab("Movimiento")
 
 --------------------------------------------------------------------
--- Lógica de Robar Huevo (Buscar huevo, Guardar ubicación, Teletransportarse)
+-- Lógica de Robar Huevo
 --------------------------------------------------------------------
 local function refreshHomeUI()
 	saveLocBtn.BackgroundColor3 = state.homeCFrame and UI.ON_COLOR or UI.PANEL_BG
@@ -1003,10 +1004,12 @@ tpEggActionBtn.Activated:Connect(function()
 end)
 
 --------------------------------------------------------------------
--- Filtro de compañeros + detección de rivales (Todo Juego y Duels)
+-- Filtro estricto de compañeros (nunca apunta ni dispara a aliados)
 --------------------------------------------------------------------
+local TEAM_ATTR_KEYS = { "Team", "TeamId", "TeamName", "TeamColor", "Squad", "Group", "Side", "Faction", "Party" }
+
 local function hasAllyKeyword(str)
-	if typeof(str) ~= "string" then return false end
+	if typeof(str) ~= "string" or str == "" then return false end
 	local l = string.lower(str)
 	return string.find(l, "ally") ~= nil
 		or string.find(l, "friend") ~= nil
@@ -1014,40 +1017,73 @@ local function hasAllyKeyword(str)
 		or string.find(l, "compa") ~= nil
 		or string.find(l, "teammate") ~= nil
 		or string.find(l, "friendly") ~= nil
+		or string.find(l, "squad") ~= nil
 end
 
-local function isSameTeamPlayer(otherPlayer)
-	if not otherPlayer or otherPlayer == player then return true end
-	if player.Team and otherPlayer.Team then
-		return player.Team == otherPlayer.Team
+local function collectTeamTags(inst)
+	local tags = {}
+	if not inst then return tags end
+	for _, key in ipairs(TEAM_ATTR_KEYS) do
+		local val = inst:GetAttribute(key)
+		if val ~= nil and tostring(val) ~= "" then
+			tags[tostring(val)] = true
+		end
 	end
-	if player.TeamColor and otherPlayer.TeamColor
-		and player.TeamColor ~= BrickColor.new("White")
-		and otherPlayer.TeamColor ~= BrickColor.new("White") then
-		return player.TeamColor == otherPlayer.TeamColor
+	if inst:IsA("Player") then
+		if inst.Team then tags[inst.Team.Name] = true end
+		if inst.TeamColor and inst.TeamColor ~= BrickColor.new("White") then
+			tags[inst.TeamColor.Name] = true
+		end
 	end
-	local myTeamAttr = player:GetAttribute("Team") or player:GetAttribute("Side") or player:GetAttribute("Faction")
-	local otherTeamAttr = otherPlayer:GetAttribute("Team") or otherPlayer:GetAttribute("Side") or otherPlayer:GetAttribute("Faction")
-	if myTeamAttr ~= nil and otherTeamAttr ~= nil and tostring(myTeamAttr) == tostring(otherTeamAttr) then
-		return true
+	return tags
+end
+
+local function sharesAnyTag(tagsA, tagsB)
+	for k, _ in pairs(tagsA) do
+		if tagsB[k] then return true end
 	end
 	return false
 end
 
+local function isSameTeamPlayer(otherPlayer)
+	if not otherPlayer or otherPlayer == player then return true end
+	if player.Team and otherPlayer.Team and player.Team == otherPlayer.Team then
+		return true
+	end
+	if player.TeamColor and otherPlayer.TeamColor
+		and player.TeamColor ~= BrickColor.new("White")
+		and otherPlayer.TeamColor ~= BrickColor.new("White")
+		and player.TeamColor == otherPlayer.TeamColor then
+		return true
+	end
+	local myTags = collectTeamTags(player)
+	if player.Character then
+		for k, _ in pairs(collectTeamTags(player.Character)) do myTags[k] = true end
+	end
+	local otherTags = collectTeamTags(otherPlayer)
+	if otherPlayer.Character then
+		for k, _ in pairs(collectTeamTags(otherPlayer.Character)) do otherTags[k] = true end
+	end
+	return sharesAnyTag(myTags, otherTags)
+end
+
 local function isAllyInstance(inst)
 	if not inst or inst == player.Character then return true end
-	local curr = inst
-	local myTeamName = player.Team and player.Team.Name
-	local myTeamAttr = player:GetAttribute("Team") or player:GetAttribute("Side") or player:GetAttribute("Faction")
+	local myTags = collectTeamTags(player)
+	if player.Character then
+		for k, _ in pairs(collectTeamTags(player.Character)) do myTags[k] = true end
+	end
 
+	local curr = inst
 	while curr and curr ~= workspace do
 		if hasAllyKeyword(curr.Name) then return true end
-		local teamAttr = curr:GetAttribute("Team") or curr:GetAttribute("TeamColor") or curr:GetAttribute("Side") or curr:GetAttribute("Faction")
-		if teamAttr ~= nil then
-			if myTeamName and tostring(teamAttr) == myTeamName then return true end
-			if myTeamAttr ~= nil and tostring(teamAttr) == tostring(myTeamAttr) then return true end
+		if curr:GetAttribute("Ally") == true
+			or curr:GetAttribute("Friendly") == true
+			or curr:GetAttribute("Teammate") == true
+			or curr:GetAttribute("IsAlly") == true then
+			return true
 		end
-		if curr:GetAttribute("Ally") == true or curr:GetAttribute("Friendly") == true or curr:GetAttribute("Teammate") == true then
+		if sharesAnyTag(myTags, collectTeamTags(curr)) then
 			return true
 		end
 		curr = curr.Parent
@@ -1240,21 +1276,44 @@ local function updateAntennas(cam, rivalList, activePart)
 end
 
 --------------------------------------------------------------------
--- Disparo al 1er y 2do tiro sin dejarte quieto
+-- Disparo al 1er y 2do tiro (equipa arma + dispara + no te deja quieto)
 --------------------------------------------------------------------
-local function equippedWeapon()
+local function ensureEquippedWeapon()
 	local c = player.Character
 	if not c then return nil end
 	for _, t in ipairs(c:GetChildren()) do
 		if t:IsA("Tool") then return t end
 	end
+	local backpack = player:FindFirstChildOfClass("Backpack")
+	local hum = c:FindFirstChildOfClass("Humanoid")
+	if backpack and hum then
+		for _, t in ipairs(backpack:GetChildren()) do
+			if t:IsA("Tool") then
+				pcall(function() hum:EquipTool(t) end)
+				return t
+			end
+		end
+	end
 	return nil
 end
 
-local function activateWeaponOnly()
-	local tool = equippedWeapon()
+local function triggerWeaponFire(cam, targetWorldPos)
+	local tool = ensureEquippedWeapon()
 	if tool then
 		pcall(function() tool:Activate() end)
+	end
+	if VirtualInputManager and cam and targetWorldPos then
+		local scr = cam:WorldToViewportPoint(targetWorldPos)
+		local vx = math.clamp(scr.X, 10, math.max(10, cam.ViewportSize.X - 10))
+		local vy = math.clamp(scr.Y, 10, math.max(10, cam.ViewportSize.Y - 10))
+		pcall(function()
+			VirtualInputManager:SendMouseButtonEvent(vx, vy, 0, true, game, 0)
+			task.delay(0.02, function()
+				pcall(function()
+					VirtualInputManager:SendMouseButtonEvent(vx, vy, 0, false, game, 0)
+				end)
+			end)
+		end)
 	end
 end
 
@@ -1277,7 +1336,7 @@ local function snapToClosestAndFireOnce()
 
 	if not closest then
 		currentAimedPart = nil
-		targetStatusLbl.Text = state.aimMode .. " · Sin rival · Sigue moviéndote"
+		targetStatusLbl.Text = state.aimMode .. " · Sin rival válido · Sigue moviéndote"
 		return nil
 	end
 
@@ -1290,7 +1349,7 @@ local function snapToClosestAndFireOnce()
 	end
 
 	targetStatusLbl.Text = state.aimMode .. " · " .. closest.name .. " (" .. state.aimPart .. ")"
-	activateWeaponOnly()
+	triggerWeaponFire(cam, closest.aimPos)
 	return closest
 end
 
