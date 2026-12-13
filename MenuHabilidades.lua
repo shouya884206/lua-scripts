@@ -1,7 +1,7 @@
 -- MenuHabilidades.lua
 -- * Velocidad y Salto
--- * Aim con botón flotante "🎯 DISPARAR" (arrastrable + candado 🔒/🔓 para fijarlo y que no se mueva al disparar)
--- * Antena ON/OFF + Teletransporte a huevos con regreso a inicio
+-- * Aim automático rápido (en milisegundos): apunta al rival (Cabeza / Cuerpo) y dispara solo sin trabar movilidad
+-- * Botón flotante "🎯 DISPARAR" con candado 🔒/🔓 + Antena ON/OFF + Teletransporte a huevos con regreso a inicio
 
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
@@ -22,8 +22,9 @@ end)
 --------------------------------------------------------------------
 local DEFAULT_SPEED = 16
 local DEFAULT_JUMP = 50
-local AIM_MAX_DISTANCE = 220
+local AIM_MAX_DISTANCE = 250
 local ANTENNA_MAX_DISTANCE = 115
+local AUTO_FIRE_INTERVAL = 0.08
 local BIND_NAME = "MenuHabilidades_PreciseAim"
 
 local ACCENT    = Color3.fromRGB(0, 200, 255)
@@ -42,8 +43,8 @@ local state = {
 	aimOn   = false,
 	aimPart = "Cuerpo", -- "Cabeza" o "Cuerpo"
 	antennaOn = false,
-	strongLock = false,
-	shootButtonLocked = true, -- Fijo por defecto para que no se corra al disparar
+	strongLock = true, -- Velocidad de giro al objetivo: Instantáneo / Rápido
+	shootButtonLocked = true,
 	homeCFrame = nil,
 	returnOnEgg = true,
 	watchingEgg = false,
@@ -353,7 +354,7 @@ local aimRow = make("Frame", {
 	BackgroundColor3 = ROW_BG,
 }, viewMain)
 corner(aimRow)
-label({ Size = UDim2.new(1, -90, 0, 24), Position = UDim2.fromOffset(10, 4), Text = "🎯 Aim + Botón Disparo" }, aimRow)
+label({ Size = UDim2.new(1, -90, 0, 24), Position = UDim2.fromOffset(10, 4), Text = "🎯 AutoAim Rápido" }, aimRow)
 
 local aimToggle = button({
 	Size = UDim2.fromOffset(64, 24),
@@ -391,7 +392,7 @@ local pinToggleRowBtn = button({
 local targetStatusLbl = label({
 	Size = UDim2.new(1, -20, 0, 28),
 	Position = UDim2.fromOffset(10, 88),
-	Text = "Botón fijo 🔒: toca para disparar · 🔓 para mover",
+	Text = "Autoapunta y dispara solo al detectar rival",
 	TextSize = 11,
 	TextWrapped = true,
 	TextColor3 = Color3.fromRGB(185, 195, 215),
@@ -421,13 +422,13 @@ local function refreshAim()
 	partBtn.TextColor3 = state.aimPart == "Cabeza" and WHITE or BG
 	antennaBtn.Text = state.antennaOn and "📡 Antena: ON" or "📡 Antena: OFF"
 	antennaBtn.BackgroundColor3 = state.antennaOn and ON_COLOR or BTN_BG
-	lockBtn.Text = state.strongLock and "Guía: Firme" or "Guía: Suave"
+	lockBtn.Text = state.strongLock and "Velocidad: Instant" or "Velocidad: Rápida"
 	shootHolder.Visible = state.aimOn
 	refreshPinUI()
 	if state.aimOn then
-		targetStatusLbl.Text = "Zona: " .. state.aimPart .. (state.shootButtonLocked and " · Botón fijo 🔒" or " · Arrastra botón 🔓")
+		targetStatusLbl.Text = "Activo (" .. state.aimPart .. ") · Autoapuntando y disparando"
 	else
-		targetStatusLbl.Text = "Activa Aim para mostrar el botón DISPARAR"
+		targetStatusLbl.Text = "AutoAim desactivado"
 	end
 end
 
@@ -1039,7 +1040,7 @@ local function updateAntennas(cam, rivalList, activePart)
 end
 
 --------------------------------------------------------------------
--- Disparo con autoapuntado al tocar el botón (sin trabar movimiento)
+-- Autoapuntado rápido y disparo automático (sin trabar movimiento)
 --------------------------------------------------------------------
 local function equippedWeapon()
 	local c = player.Character
@@ -1052,36 +1053,31 @@ local function equippedWeapon()
 	return nil
 end
 
-local pulseUntil = 0
-local currentAimedPart = nil
+local lastAutoFire = 0
 
-local function aimAtClosestRivalAndFire()
-	local root = rootPart()
-	local cam = workspace.CurrentCamera
-	if not root then return end
-
-	local originPos = (cam and cam.CFrame.Position) or (root.Position + Vector3.new(0, 1.5, 0))
-	local rivals = rivalCandidates(originPos, AIM_MAX_DISTANCE)
-	local closest = rivals[1]
-
-	if closest and cam then
-		currentAimedPart = closest.aimPart
-		pulseUntil = os.clock() + 0.18
-		local alpha = state.strongLock and 0.65 or 0.35
-		local desiredCamCF = CFrame.lookAt(cam.CFrame.Position, closest.aimPos)
-		cam.CFrame = cam.CFrame:Lerp(desiredCamCF, alpha)
-		targetStatusLbl.Text = "Disparó a " .. closest.name .. " (" .. state.aimPart .. ")"
-	else
-		currentAimedPart = nil
-		targetStatusLbl.Text = "Sin rival cerca · Disparando"
-	end
-
+local function triggerWeaponFire()
+	local now = os.clock()
+	if now - lastAutoFire < AUTO_FIRE_INTERVAL then return end
+	lastAutoFire = now
 	local tool = equippedWeapon()
 	if tool then
 		pcall(function()
 			tool:Activate()
 		end)
 	end
+end
+
+local function aimAtClosestRivalAndFire()
+	local root = rootPart()
+	local cam = workspace.CurrentCamera
+	if not root or not cam then return end
+	local rivals = rivalCandidates(cam.CFrame.Position, AIM_MAX_DISTANCE)
+	local closest = rivals[1]
+	if closest then
+		cam.CFrame = CFrame.lookAt(cam.CFrame.Position, closest.aimPos)
+		targetStatusLbl.Text = "Disparo a " .. closest.name .. " (" .. state.aimPart .. ")"
+	end
+	triggerWeaponFire()
 end
 
 local function updateLoop()
@@ -1094,10 +1090,23 @@ local function updateLoop()
 
 	local originPos = cam.CFrame.Position
 	local antennaCandidates = rivalCandidates(originPos, ANTENNA_MAX_DISTANCE)
-	if os.clock() > pulseUntil then
-		currentAimedPart = nil
+	local activePart = nil
+
+	if state.aimOn then
+		local rivals = rivalCandidates(originPos, AIM_MAX_DISTANCE)
+		local closest = rivals[1]
+		if closest then
+			activePart = closest.aimPart
+			local targetCF = CFrame.lookAt(cam.CFrame.Position, closest.aimPos)
+			cam.CFrame = state.strongLock and targetCF or cam.CFrame:Lerp(targetCF, 0.85)
+			targetStatusLbl.Text = closest.name .. " · " .. state.aimPart .. " · " .. math.floor(closest.dist) .. "m"
+			triggerWeaponFire()
+		else
+			targetStatusLbl.Text = "Buscando rival (" .. state.aimPart .. ")..."
+		end
 	end
-	updateAntennas(cam, antennaCandidates, currentAimedPart)
+
+	updateAntennas(cam, antennaCandidates, activePart)
 end
 
 pcall(function() RunService:UnbindFromRenderStep(BIND_NAME) end)
