@@ -1,16 +1,12 @@
 -- MenuHabilidades.lua
--- * Filtro estricto para NO apuntar a compañeros (equipos, atributos, carpetas y etiquetas)
--- * Disparo mejorado: equipa arma si hace falta, apunta al rival y dispara al 1er y 2do tiro sin dejarte quieto
--- * Ventana ancha con 3 pestañas superiores: [Movimiento] [Autoapuntado] [Robar Huevo]
+-- * Disparo directo de 1 solo tiro al tocar cualquier lado libre en Android
+-- * Sin bloqueo artificial de cooldown: dispara al instante cuando el arma ya está lista
+-- * Excluye compañeros (Todo Juego y Duels) + mantiene ventana ancha con 3 casillas superiores
 
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local VirtualInputManager
-pcall(function()
-	VirtualInputManager = game:GetService("VirtualInputManager")
-end)
 
 local player = Players.LocalPlayer
 if not player then return end
@@ -30,8 +26,7 @@ local CFG = {
 	AIM_MAX_DISTANCE_ALL = 260,
 	AIM_MAX_DISTANCE_DUELS = 340,
 	ANTENNA_MAX_DISTANCE = 140,
-	SECOND_SHOT_DELAY = 0.11,
-	SNAP_PULSE_DURATION = 0.05,
+	SNAP_PULSE_DURATION = 0.02,
 	BIND_NAME = "MenuHabilidades_RenderLoop",
 }
 
@@ -54,10 +49,10 @@ local state = {
 	speedOn = false, speed = 36,
 	jumpOn  = false, jump  = 140,
 	aimOn   = false,
+	tapScreenShotOn = true,
 	aimMode = "Todo Juego", -- "Todo Juego" | "Duels"
 	aimPart = "Cuerpo",     -- "Cabeza" | "Cuerpo"
 	antennaOn = false,
-	strongLock = true,
 	shootButtonLocked = true,
 	homeCFrame = nil,
 	selectedEggObj = nil,
@@ -67,7 +62,7 @@ local state = {
 }
 
 --------------------------------------------------------------------
--- Personaje y teletransporte
+-- Personaje y teletransporte (siempre libre en Android)
 --------------------------------------------------------------------
 local humanoid
 local humConns = {}
@@ -396,7 +391,7 @@ createStatCard(1, "🏃 Velocidad de correr", "speed", "speedOn", 6,  0, 500)
 createStatCard(2, "🦘 Velocidad de saltar", "jump",  "jumpOn",  20, 0, 600)
 
 --------------------------------------------------------------------
--- 2. INTERFAZ AUTOAPUNTADO
+-- 2. INTERFAZ AUTOAPUNTADO (1 tiro directo cuando esté lista)
 --------------------------------------------------------------------
 local panelAim = create("ScrollingFrame", {
 	Name = "PanelAutoapuntado",
@@ -427,7 +422,7 @@ addStroke(aimCard, UI.BTN_BG, 1)
 makeLabel({
 	Size = UDim2.new(1, -90, 0, 22),
 	Position = UDim2.fromOffset(10, 6),
-	Text = "🎯 Botón Disparo",
+	Text = "🎯 Autoapuntado (1 tiro)",
 	Font = Enum.Font.GothamBold,
 	TextSize = 13,
 }, aimCard)
@@ -467,7 +462,7 @@ local antennaBtn = makeButton({
 	TextSize = 11,
 }, aimCard)
 
-local lockBtn = makeButton({
+local tapShotBtn = makeButton({
 	Size = UDim2.new(0.5, -11, 0, 27),
 	Position = UDim2.fromOffset(8, 98),
 	TextSize = 11,
@@ -481,9 +476,9 @@ local pinToggleRowBtn = makeButton({
 }, aimCard)
 
 local targetStatusLbl = makeLabel({
-	Size = UDim2.new(1, -16, 0, 36),
+	Size = UDim2.new(1, -16, 0, 40),
 	Position = UDim2.fromOffset(10, 132),
-	Text = "Modo: Todo Juego · Excluye compañeros",
+	Text = "1 tiro al rival al tocar pantalla · Sin bloqueo de cooldown",
 	TextSize = 11,
 	TextWrapped = true,
 	TextColor3 = UI.TEXT_MUTED,
@@ -650,14 +645,16 @@ local function refreshAimUI()
 	antennaBtn.Text = state.antennaOn and "📡 Antena: ON" or "📡 Antena: OFF"
 	antennaBtn.BackgroundColor3 = state.antennaOn and UI.ON_COLOR or UI.BTN_BG
 
-	lockBtn.Text = state.strongLock and "Giro: Instant" or "Giro: Rápido"
+	tapShotBtn.Text = state.tapScreenShotOn and "👆 Tocar Pant.: ON" or "👆 Tocar Pant.: OFF"
+	tapShotBtn.BackgroundColor3 = state.tapScreenShotOn and UI.ON_COLOR or UI.BTN_BG
+
 	shootHolder.Visible = state.aimOn
 	refreshPinUI()
 
-	if isDuels then
-		targetStatusLbl.Text = "Duels · Prioriza rival directo · Zona: " .. state.aimPart .. " · Sin compañeros"
+	if state.aimOn then
+		targetStatusLbl.Text = state.aimMode .. " · 1 tiro directo al tocar cuando el arma esté lista"
 	else
-		targetStatusLbl.Text = "Todo Juego · Rivales y NPCs · Zona: " .. state.aimPart .. " · Sin compañeros"
+		targetStatusLbl.Text = "Activa ON para que al tocar pantalla apunte y dispare al rival"
 	end
 end
 
@@ -694,8 +691,8 @@ antennaBtn.Activated:Connect(function()
 	refreshAimUI()
 end)
 
-lockBtn.Activated:Connect(function()
-	state.strongLock = not state.strongLock
+tapShotBtn.Activated:Connect(function()
+	state.tapScreenShotOn = not state.tapScreenShotOn
 	refreshAimUI()
 end)
 
@@ -1004,7 +1001,7 @@ tpEggActionBtn.Activated:Connect(function()
 end)
 
 --------------------------------------------------------------------
--- Filtro estricto de compañeros (nunca apunta ni dispara a aliados)
+-- Filtro estricto de compañeros
 --------------------------------------------------------------------
 local TEAM_ATTR_KEYS = { "Team", "TeamId", "TeamName", "TeamColor", "Squad", "Group", "Side", "Faction", "Party" }
 
@@ -1182,7 +1179,7 @@ local function rivalCandidates(originPos, maxDist, mode)
 end
 
 --------------------------------------------------------------------
--- Antena con nombres en Todo Juego y Duels
+-- Antena y marcador punteado limpio
 --------------------------------------------------------------------
 local antennaLayer = create("Frame", {
 	Name = "Antenitas",
@@ -1204,6 +1201,14 @@ local function getTracer(idx)
 		BackgroundTransparency = 0.2,
 		Visible = false,
 	}, antennaLayer)
+	local dot = create("Frame", {
+		Size = UDim2.fromOffset(8, 8),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		BackgroundColor3 = UI.FIRE_RED,
+		BorderSizePixel = 0,
+		Visible = false,
+	}, antennaLayer)
+	addCorner(dot, UDim.new(1, 0))
 	local tag = makeLabel({
 		Size = UDim2.fromOffset(136, 14),
 		AnchorPoint = Vector2.new(0.5, 1),
@@ -1214,7 +1219,7 @@ local function getTracer(idx)
 		TextStrokeTransparency = 0.3,
 		Visible = false,
 	}, antennaLayer)
-	entry = { line = line, tag = tag }
+	entry = { line = line, dot = dot, tag = tag }
 	tracerPool[idx] = entry
 	return entry
 end
@@ -1223,6 +1228,7 @@ local function hideAllTracers()
 	antennaLayer.Visible = false
 	for _, entry in ipairs(tracerPool) do
 		entry.line.Visible = false
+		entry.dot.Visible = false
 		entry.tag.Visible = false
 	end
 end
@@ -1243,40 +1249,47 @@ local function updateAntennas(cam, rivalList, activePart)
 		local obj = rivalList[i]
 		if not obj then
 			entry.line.Visible = false
+			entry.dot.Visible = false
 			entry.tag.Visible = false
 		else
 			local scr, onScreen = cam:WorldToViewportPoint(obj.aimPos)
 			if not onScreen or scr.Z <= 0 then
 				entry.line.Visible = false
+				entry.dot.Visible = false
 				entry.tag.Visible = false
 			else
 				local target2D = Vector2.new(scr.X, scr.Y)
 				local delta = target2D - origin2D
 				local distPx = delta.Magnitude
+				local isLocked = (activePart == obj.aimPart)
+				local col = isLocked and UI.FIRE_RED or ((state.aimMode == "Duels") and UI.DUELS_C or UI.ANTENNA_C)
+
+				entry.dot.Visible = true
+				entry.dot.Position = UDim2.fromOffset(target2D.X, target2D.Y)
+				entry.dot.BackgroundColor3 = col
+				entry.dot.Size = UDim2.fromOffset(isLocked and 11 or 7, isLocked and 11 or 7)
+
 				if distPx < 4 then
 					entry.line.Visible = false
-					entry.tag.Visible = false
 				else
-					local isLocked = (activePart == obj.aimPart)
-					local col = isLocked and UI.FIRE_RED or ((state.aimMode == "Duels") and UI.DUELS_C or UI.ANTENNA_C)
 					entry.line.Visible = true
 					entry.line.BackgroundColor3 = col
 					entry.line.Size = UDim2.fromOffset(distPx, isLocked and 2.5 or 1.5)
 					entry.line.Position = UDim2.fromOffset((origin2D.X + target2D.X) * 0.5, (origin2D.Y + target2D.Y) * 0.5)
 					entry.line.Rotation = math.deg(math.atan2(delta.Y, delta.X))
-
-					entry.tag.Visible = true
-					entry.tag.TextColor3 = col
-					entry.tag.Position = UDim2.fromOffset(target2D.X, math.max(16, target2D.Y - 8))
-					entry.tag.Text = modeTag .. obj.name .. " " .. math.floor(obj.dist) .. "m"
 				end
+
+				entry.tag.Visible = true
+				entry.tag.TextColor3 = col
+				entry.tag.Position = UDim2.fromOffset(target2D.X, math.max(16, target2D.Y - 10))
+				entry.tag.Text = modeTag .. obj.name .. " " .. math.floor(obj.dist) .. "m"
 			end
 		end
 	end
 end
 
 --------------------------------------------------------------------
--- Disparo al 1er y 2do tiro (equipa arma + dispara + no te deja quieto)
+-- 1 tiro directo al rival cuando esté lista el arma
 --------------------------------------------------------------------
 local function ensureEquippedWeapon()
 	local c = player.Character
@@ -1297,38 +1310,17 @@ local function ensureEquippedWeapon()
 	return nil
 end
 
-local function triggerWeaponFire(cam, targetWorldPos)
-	local tool = ensureEquippedWeapon()
-	if tool then
-		pcall(function() tool:Activate() end)
-	end
-	if VirtualInputManager and cam and targetWorldPos then
-		local scr = cam:WorldToViewportPoint(targetWorldPos)
-		local vx = math.clamp(scr.X, 10, math.max(10, cam.ViewportSize.X - 10))
-		local vy = math.clamp(scr.Y, 10, math.max(10, cam.ViewportSize.Y - 10))
-		pcall(function()
-			VirtualInputManager:SendMouseButtonEvent(vx, vy, 0, true, game, 0)
-			task.delay(0.02, function()
-				pcall(function()
-					VirtualInputManager:SendMouseButtonEvent(vx, vy, 0, false, game, 0)
-				end)
-			end)
-		end)
-	end
-end
-
 local pulseUntil = 0
 local currentAimedPart = nil
-local burstToken = 0
 
 local function activeAimDistance()
 	return (state.aimMode == "Duels") and CFG.AIM_MAX_DISTANCE_DUELS or CFG.AIM_MAX_DISTANCE_ALL
 end
 
-local function snapToClosestAndFireOnce()
+local function fireSingleDirectShot()
 	local root = rootPart()
 	local cam = workspace.CurrentCamera
-	if not root then return nil end
+	if not root then return end
 
 	local originPos = (cam and cam.CFrame.Position) or (root.Position + Vector3.new(0, 1.5, 0))
 	local rivals = rivalCandidates(originPos, activeAimDistance(), state.aimMode)
@@ -1336,34 +1328,52 @@ local function snapToClosestAndFireOnce()
 
 	if not closest then
 		currentAimedPart = nil
-		targetStatusLbl.Text = state.aimMode .. " · Sin rival válido · Sigue moviéndote"
-		return nil
+		targetStatusLbl.Text = state.aimMode .. " · Sin rival cerca · Sigue moviéndote"
+		return
 	end
 
 	if cam then
 		currentAimedPart = closest.aimPart
 		pulseUntil = os.clock() + CFG.SNAP_PULSE_DURATION
-		local targetCF = CFrame.lookAt(cam.CFrame.Position, closest.aimPos)
-		local lerpAlpha = (state.aimMode == "Duels") and 1 or (state.strongLock and 1 or 0.88)
-		cam.CFrame = (lerpAlpha >= 1) and targetCF or cam.CFrame:Lerp(targetCF, lerpAlpha)
+		cam.CFrame = CFrame.lookAt(cam.CFrame.Position, closest.aimPos)
 	end
 
-	targetStatusLbl.Text = state.aimMode .. " · " .. closest.name .. " (" .. state.aimPart .. ")"
-	triggerWeaponFire(cam, closest.aimPos)
-	return closest
+	local tool = ensureEquippedWeapon()
+	if tool then
+		pcall(function() tool:Activate() end)
+	end
+
+	targetStatusLbl.Text = "🎯 1 tiro a " .. closest.name .. " (" .. state.aimPart .. ")"
 end
 
-local function aimAtClosestRivalAndFire()
-	burstToken += 1
-	local myToken = burstToken
-	local closest = snapToClosestAndFireOnce()
-	if not closest then return end
-
-	task.delay(CFG.SECOND_SHOT_DELAY, function()
-		if burstToken ~= myToken then return end
-		snapToClosestAndFireOnce()
-	end)
+local function isPointInsideGui(pos2D, guiObj)
+	if not guiObj or not guiObj.Visible then return false end
+	local topLeft = guiObj.AbsolutePosition
+	local size = guiObj.AbsoluteSize
+	return pos2D.X >= topLeft.X and pos2D.X <= (topLeft.X + size.X)
+		and pos2D.Y >= topLeft.Y and pos2D.Y <= (topLeft.Y + size.Y)
 end
+
+local function isTouchOnOwnControls(pos2D)
+	if isPointInsideGui(pos2D, main) then return true end
+	if isPointInsideGui(pos2D, bubble) then return true end
+	if isPointInsideGui(pos2D, shootHolder) then return true end
+	return false
+end
+
+local function isTouchOnJoystickZone(pos2D)
+	local scr = gui.AbsoluteSize
+	return pos2D.X <= (scr.X * 0.34) and pos2D.Y >= (scr.Y * 0.45)
+end
+
+UIS.TouchStarted:Connect(function(touch, gameProcessed)
+	if not state.aimOn or not state.tapScreenShotOn then return end
+	if touch.UserInputType ~= Enum.UserInputType.Touch then return end
+	local pos2D = touch.Position
+	if isTouchOnOwnControls(pos2D) or isTouchOnJoystickZone(pos2D) then return end
+
+	fireSingleDirectShot()
+end)
 
 local function updateLoop()
 	local root = rootPart()
@@ -1384,7 +1394,7 @@ pcall(function() RunService:UnbindFromRenderStep(CFG.BIND_NAME) end)
 RunService:BindToRenderStep(CFG.BIND_NAME, Enum.RenderPriority.Camera.Value + 1, updateLoop)
 
 --------------------------------------------------------------------
--- Burbuja y arrastre seguro
+-- Burbuja y arrastre táctil Android
 --------------------------------------------------------------------
 local bubble = makeButton({
 	Name = "Burbuja",
@@ -1412,8 +1422,7 @@ local function makeDraggable(handle, target, onTap, isLockedFn)
 
 	handle.InputBegan:Connect(function(input)
 		if isLockedFn and isLockedFn() then return end
-		local t = input.UserInputType
-		if t == Enum.UserInputType.Touch or t == Enum.UserInputType.MouseButton1 then
+		if input.UserInputType == Enum.UserInputType.Touch then
 			dragging, moved = true, false
 			dragInput = input
 			startInput = input.Position
@@ -1422,14 +1431,11 @@ local function makeDraggable(handle, target, onTap, isLockedFn)
 	end)
 
 	UIS.InputChanged:Connect(function(input)
-		if not dragging then return end
+		if not dragging or input ~= dragInput then return end
 		if isLockedFn and isLockedFn() then
 			dragging = false
 			return
 		end
-		local isMouse = dragInput.UserInputType == Enum.UserInputType.MouseButton1
-			and input.UserInputType == Enum.UserInputType.MouseMovement
-		if input ~= dragInput and not isMouse then return end
 		local delta = input.Position - startInput
 		if not moved and delta.Magnitude < 8 then return end
 		moved = true
@@ -1438,21 +1444,19 @@ local function makeDraggable(handle, target, onTap, isLockedFn)
 	end)
 
 	UIS.InputEnded:Connect(function(input)
-		if not dragging then return end
-		if input == dragInput or input.UserInputType == Enum.UserInputType.MouseButton1 then
-			dragging = false
-			if not moved and onTap then onTap() end
-		end
+		if not dragging or input ~= dragInput then return end
+		dragging = false
+		if not moved and onTap then onTap() end
 	end)
 end
 
 makeDraggable(header, main)
-makeDraggable(shootBtn, shootHolder, aimAtClosestRivalAndFire, function()
+makeDraggable(shootBtn, shootHolder, fireSingleDirectShot, function()
 	return state.shootButtonLocked
 end)
 shootBtn.Activated:Connect(function()
 	if state.shootButtonLocked then
-		aimAtClosestRivalAndFire()
+		fireSingleDirectShot()
 	end
 end)
 
