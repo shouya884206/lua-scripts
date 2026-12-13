@@ -1,8 +1,8 @@
 -- MenuHabilidades.lua
--- Ajustado:
--- * Antenita (tracers) activable/desactivable para ubicar enemigos
--- * Filtro estricto anti-compañeros (evita aliados / mismo equipo)
--- * Apuntado controlado a la cabeza: fija al enemigo que apuntas/empiezas a atacar sin saltar entre blancos
+-- Sin antenitas; mantiene:
+-- * Velocidad y salto
+-- * Apuntado controlado a la cabeza (fija al enemigo que apuntas/atacas, evita aliados)
+-- * Teletransporte a huevos con punto de inicio y regreso automático
 
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
@@ -34,14 +34,12 @@ local BTN_BG    = Color3.fromRGB(45, 45, 62)
 local ON_COLOR  = Color3.fromRGB(0, 190, 110)
 local OFF_COLOR = Color3.fromRGB(150, 50, 60)
 local LOCK_RED  = Color3.fromRGB(255, 60, 60)
-local ANTENNA_C = Color3.fromRGB(255, 190, 40)
 local WHITE     = Color3.new(1, 1, 1)
 
 local state = {
 	speedOn = false, speed = 36,
 	jumpOn  = false, jump  = 140,
 	aimOn   = false,
-	antennaOn = false,
 	strongLock = true,
 	autoFireOnTap = true,
 	homeCFrame = nil,
@@ -173,7 +171,7 @@ local gui = make("ScreenGui", {
 	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 }, playerGui)
 
-local MAIN_W, MAIN_H = 264, 386
+local MAIN_W, MAIN_H = 264, 382
 
 local main = make("Frame", {
 	Name = "Menu",
@@ -289,14 +287,14 @@ end
 makeValueRow(6,  "🏃 Velocidad", "speed", "speedOn", 6,  0, 500)
 makeValueRow(88, "🦘 Salto",     "jump",  "jumpOn",  20, 0, 600)
 
--- Fila: apuntado controlado a cabeza + antenita
+-- Fila: apuntado controlado a cabeza
 local aimRow = make("Frame", {
-	Size = UDim2.new(1, -20, 0, 108),
+	Size = UDim2.new(1, -20, 0, 104),
 	Position = UDim2.fromOffset(10, 170),
 	BackgroundColor3 = ROW_BG,
 }, viewMain)
 corner(aimRow)
-label({ Size = UDim2.new(1, -90, 0, 26), Position = UDim2.fromOffset(10, 4), Text = "🎯 Aim Controlado" }, aimRow)
+label({ Size = UDim2.new(1, -90, 0, 26), Position = UDim2.fromOffset(10, 4), Text = "🎯 Aim Cabeza" }, aimRow)
 
 local aimToggle = button({
 	Size = UDim2.fromOffset(64, 24),
@@ -305,55 +303,46 @@ local aimToggle = button({
 	TextSize = 13,
 }, aimRow)
 
-local antennaBtn = button({
+local lockBtn = button({
 	Size = UDim2.new(0.5, -12, 0, 24),
 	Position = UDim2.fromOffset(10, 32),
 	TextSize = 11,
 }, aimRow)
 
-local lockBtn = button({
+local fireBtn = button({
 	Size = UDim2.new(0.5, -12, 0, 24),
 	AnchorPoint = Vector2.new(1, 0),
 	Position = UDim2.new(1, -10, 0, 32),
 	TextSize = 11,
 }, aimRow)
 
-local fireBtn = button({
-	Size = UDim2.new(0.58, -12, 0, 24),
-	Position = UDim2.fromOffset(10, 60),
-	TextSize = 11,
-}, aimRow)
-
 local clearTargetBtn = button({
-	Size = UDim2.new(0.42, -12, 0, 24),
-	AnchorPoint = Vector2.new(1, 0),
-	Position = UDim2.new(1, -10, 0, 60),
-	Text = "✖ Soltar",
+	Size = UDim2.new(1, -20, 0, 22),
+	Position = UDim2.fromOffset(10, 59),
+	Text = "✖ Soltar objetivo",
 	TextSize = 11,
 }, aimRow)
 
 local targetStatusLbl = label({
-	Size = UDim2.new(1, -20, 0, 18),
-	Position = UDim2.fromOffset(10, 86),
-	Text = "Blanco: Ninguno (apunta o dispara a un enemigo)",
+	Size = UDim2.new(1, -20, 0, 16),
+	Position = UDim2.fromOffset(10, 84),
+	Text = "Blanco: Ninguno",
 	TextSize = 11,
 	TextColor3 = Color3.fromRGB(185, 195, 215),
 	TextTruncate = Enum.TextTruncate.AtEnd,
 }, aimRow)
 
-local lockedTarget -- { model, root, head, name, player }
+local lockedTarget
 local lastTargetSeenTime = 0
 
 local function clearLockedTarget()
 	lockedTarget = nil
-	targetStatusLbl.Text = "Blanco: Ninguno (apunta o dispara a un enemigo)"
+	targetStatusLbl.Text = "Blanco: Ninguno"
 end
 
 local function refreshAim()
 	aimToggle.Text = state.aimOn and "ON" or "OFF"
 	aimToggle.BackgroundColor3 = state.aimOn and ON_COLOR or OFF_COLOR
-	antennaBtn.Text = state.antennaOn and "📡 Antenita: ON" or "📡 Antenita: OFF"
-	antennaBtn.BackgroundColor3 = state.antennaOn and ON_COLOR or BTN_BG
 	lockBtn.Text = state.strongLock and "Pegado: Fuerte" or "Pegado: Suave"
 	fireBtn.Text = state.autoFireOnTap and "AutoDisparo: ON" or "AutoDisparo: OFF"
 	fireBtn.BackgroundColor3 = state.autoFireOnTap and ON_COLOR or BTN_BG
@@ -364,10 +353,6 @@ end
 
 aimToggle.Activated:Connect(function()
 	state.aimOn = not state.aimOn
-	refreshAim()
-end)
-antennaBtn.Activated:Connect(function()
-	state.antennaOn = not state.antennaOn
 	refreshAim()
 end)
 lockBtn.Activated:Connect(function()
@@ -384,7 +369,7 @@ refreshAim()
 -- Fila: abrir lista de huevos
 local eggsBtn = button({
 	Size = UDim2.new(1, -20, 0, 40),
-	Position = UDim2.fromOffset(10, 288),
+	Position = UDim2.fromOffset(10, 284),
 	Text = "🥚 Teletransporte a huevos",
 	BackgroundColor3 = ROW_BG,
 }, viewMain)
@@ -463,4 +448,646 @@ local list = make("ScrollingFrame", {
 	BorderSizePixel = 0,
 	ScrollBarThickness = 4,
 	ScrollBarImageColor3 = ACCENT,
-	Canvas
+	CanvasSize = UDim2.new(),
+	AutomaticCanvasSize = Enum.AutomaticSize.Y,
+}, viewEggs)
+make("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, list)
+
+local function getTargetCFrame(obj)
+	if obj:IsA("BasePart") then
+		return obj.CFrame
+	elseif obj:IsA("Model") then
+		return obj:GetPivot()
+	end
+	return nil
+end
+
+local function collectLabels(obj)
+	local texts = {}
+	local scope = obj:FindFirstChild("Info") or obj
+	for _, d in ipairs(scope:GetDescendants()) do
+		if d:IsA("TextLabel") and d.Text ~= "" then
+			local clean = string.gsub(d.Text, "^%s*(.-)%s*$", "%1")
+			if clean ~= "" and not table.find(texts, clean) then
+				table.insert(texts, clean)
+			end
+		end
+	end
+	return texts
+end
+
+local function eggDisplayInfo(obj, index)
+	local labels = collectLabels(obj)
+	local attrName = obj:GetAttribute("EggName") or obj:GetAttribute("Type") or obj:GetAttribute("Class")
+	local idx = obj:GetAttribute("Rarity")
+	local rarityEntry = Config and Config.Rarities and idx and Config.Rarities[idx]
+
+	local title
+	if rarityEntry and rarityEntry.name then
+		title = rarityEntry.name
+	elseif typeof(attrName) == "string" and attrName ~= "" then
+		title = attrName
+	elseif labels[1] and string.lower(labels[1]) ~= "huevo" and string.lower(labels[1]) ~= "egg" then
+		title = labels[1]
+	elseif obj.Parent and obj.Parent ~= workspace and not string.find(string.lower(obj.Parent.Name), "egg") and not string.find(string.lower(obj.Parent.Name), "huevo") then
+		title = obj.Parent.Name
+	elseif string.lower(obj.Name) ~= "huevo" and string.lower(obj.Name) ~= "egg" and string.lower(obj.Name) ~= "part" then
+		title = obj.Name
+	else
+		title = "Huevo #" .. tostring(index)
+	end
+
+	local lowerTitle = string.lower(title)
+	if not string.find(lowerTitle, "^huevo") and not string.find(lowerTitle, "^egg") then
+		title = "Huevo " .. title
+	end
+
+	local color = (rarityEntry and rarityEntry.color) or WHITE
+	local habitat = obj:GetAttribute("Habitat")
+	local sub = labels[2] or (labels[1] ~= title and labels[1]) or ""
+	if habitat then
+		sub = (sub ~= "" and (sub .. "  ·  ") or "") .. "Hábitat " .. tostring(habitat)
+	end
+	if sub == "" then
+		sub = obj.Name .. "  ·  Tocar para ir"
+	end
+
+	return title, color, sub, (typeof(idx) == "number" and idx or 0)
+end
+
+local function looksLikeEggInstance(inst)
+	local lower = string.lower(inst.Name)
+	if string.find(lower, "egg") or string.find(lower, "huevo") then
+		return true
+	end
+	for attrName, _ in pairs(inst:GetAttributes()) do
+		local aLower = string.lower(attrName)
+		if string.find(aLower, "egg") or string.find(aLower, "huevo") then
+			return true
+		end
+	end
+	return false
+end
+
+local function beginEggReturnWatch(eggObj)
+	if not state.returnOnEgg then return end
+	state.watchingEgg = true
+
+	local startTick = os.clock()
+	local backpack = player:FindFirstChildOfClass("Backpack")
+	local initialTools = {}
+
+	local function snapshotTools(container)
+		if not container then return end
+		for _, item in ipairs(container:GetChildren()) do
+			if item:IsA("Tool") then
+				initialTools[item] = true
+			end
+		end
+	end
+	snapshotTools(backpack)
+	snapshotTools(player.Character)
+
+	local function hasNewEggTool()
+		for _, container in ipairs({ backpack, player.Character }) do
+			if container then
+				for _, item in ipairs(container:GetChildren()) do
+					if item:IsA("Tool") and not initialTools[item] and looksLikeEggInstance(item) then
+						return true
+					end
+				end
+			end
+		end
+		return false
+	end
+
+	local function hasEggAttributeOrValue()
+		local char = player.Character
+		if char then
+			for attrName, attrVal in pairs(char:GetAttributes()) do
+				local l = string.lower(attrName)
+				if (string.find(l, "egg") or string.find(l, "huevo")) and attrVal then
+					return true
+				end
+			end
+		end
+		return false
+	end
+
+	task.spawn(function()
+		while state.watchingEgg and state.returnOnEgg and (os.clock() - startTick) < 25 do
+			task.wait(0.25)
+			if not state.watchingEgg or not state.returnOnEgg then break end
+
+			local eggGone = (not eggObj or not eggObj.Parent or not eggObj:IsDescendantOf(workspace))
+			if hasNewEggTool() or hasEggAttributeOrValue() or (eggGone and (os.clock() - startTick) > 0.8) then
+				returnToHome()
+				break
+			end
+		end
+		state.watchingEgg = false
+	end)
+end
+
+local function teleportTo(obj)
+	local root = rootPart()
+	local cf = getTargetCFrame(obj)
+	if not root or not cf or not obj.Parent then return end
+
+	if not state.homeCFrame then
+		state.homeCFrame = root.CFrame
+		refreshHomeUI()
+	end
+
+	local pos = cf.Position + Vector3.new(4, 3, 0)
+	teleportCFrame(CFrame.lookAt(pos, Vector3.new(cf.Position.X, pos.Y, cf.Position.Z)))
+	beginEggReturnWatch(obj)
+end
+
+local function findEggsInWorkspace()
+	local results = {}
+	local seen = {}
+
+	local function addCandidate(inst)
+		if seen[inst] then return end
+		if inst:IsA("BasePart") or inst:IsA("Model") then
+			if getTargetCFrame(inst) then
+				seen[inst] = true
+				table.insert(results, inst)
+			end
+		end
+	end
+
+	for _, folderName in ipairs({ "Eggs", "Egg", "Huevos", "Huevo", "SpawnedEggs", "EggSpawns" }) do
+		local folder = workspace:FindFirstChild(folderName)
+		if folder then
+			for _, child in ipairs(folder:GetChildren()) do
+				addCandidate(child)
+			end
+		end
+	end
+
+	if #results == 0 then
+		for _, desc in ipairs(workspace:GetDescendants()) do
+			local lower = string.lower(desc.Name)
+			if string.find(lower, "egg") or string.find(lower, "huevo") or desc:GetAttribute("Rarity") ~= nil then
+				if desc:IsA("BasePart") or desc:IsA("Model") then
+					addCandidate(desc)
+				elseif desc.Parent and (desc.Parent:IsA("BasePart") or desc.Parent:IsA("Model")) then
+					addCandidate(desc.Parent)
+				end
+			end
+		end
+	end
+
+	return results
+end
+
+local function fillEggs()
+	for _, c in ipairs(list:GetChildren()) do
+		if c:IsA("GuiObject") then c:Destroy() end
+	end
+
+	local rawEggs = findEggsInWorkspace()
+	if #rawEggs == 0 then
+		label({
+			Size = UDim2.new(1, 0, 0, 50),
+			Text = "No se detectaron huevos en el mapa.",
+			TextWrapped = true,
+			TextXAlignment = Enum.TextXAlignment.Center,
+		}, list)
+		return
+	end
+
+	local entries = {}
+	for i, egg in ipairs(rawEggs) do
+		local title, color, sub, rarityRank = eggDisplayInfo(egg, i)
+		table.insert(entries, { obj = egg, title = title, color = color, sub = sub, rank = rarityRank })
+	end
+
+	table.sort(entries, function(a, b)
+		if a.rank ~= b.rank then return a.rank > b.rank end
+		return a.title < b.title
+	end)
+
+	for i, itemData in ipairs(entries) do
+		local item = button({
+			Size = UDim2.new(1, -6, 0, 46),
+			BackgroundColor3 = ROW_BG,
+			Text = "",
+			LayoutOrder = i,
+		}, list)
+		stroke(item, itemData.color, 1.5)
+		label({
+			Size = UDim2.new(1, -16, 0, 22),
+			Position = UDim2.fromOffset(8, 3),
+			Text = itemData.title,
+			Font = Enum.Font.GothamBold,
+			TextColor3 = itemData.color,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+		}, item)
+		label({
+			Size = UDim2.new(1, -16, 0, 18),
+			Position = UDim2.fromOffset(8, 24),
+			Text = itemData.sub,
+			TextSize = 12,
+			TextColor3 = Color3.fromRGB(190, 190, 210),
+			TextTruncate = Enum.TextTruncate.AtEnd,
+		}, item)
+		item.Activated:Connect(function() teleportTo(itemData.obj) end)
+	end
+end
+
+eggsBtn.Activated:Connect(function()
+	viewMain.Visible = false
+	viewEggs.Visible = true
+	refreshHomeUI()
+	fillEggs()
+end)
+backBtn.Activated:Connect(function()
+	viewEggs.Visible = false
+	viewMain.Visible = true
+end)
+reloadBtn.Activated:Connect(fillEggs)
+
+--------------------------------------------------------------------
+-- Puntito de apuntado controlado a la cabeza
+--------------------------------------------------------------------
+local reticle = make("Frame", {
+	Size = UDim2.fromOffset(12, 12),
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.5),
+	BackgroundTransparency = 1,
+	Visible = false,
+	ZIndex = 5,
+}, gui)
+corner(reticle, UDim.new(1, 0))
+local reticleStroke = stroke(reticle, LOCK_RED, 1.5)
+
+local dot = make("Frame", {
+	Size = UDim2.fromOffset(6, 6),
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.5),
+	BackgroundColor3 = LOCK_RED,
+}, reticle)
+corner(dot, UDim.new(1, 0))
+
+local reticleText = label({
+	Size = UDim2.fromOffset(170, 16),
+	AnchorPoint = Vector2.new(0.5, 0),
+	Position = UDim2.new(0.5, 0, 1, 3),
+	TextSize = 11,
+	Font = Enum.Font.GothamBold,
+	TextXAlignment = Enum.TextXAlignment.Center,
+	TextStrokeTransparency = 0.25,
+}, reticle)
+
+local isEngaging = false
+local lastAutoFire = 0
+local rayParams = RaycastParams.new()
+rayParams.FilterType = Enum.RaycastFilterType.Exclude
+
+local function isSameTeam(otherPlayer)
+	if not otherPlayer then return false end
+	if player.Team and otherPlayer.Team then
+		return player.Team == otherPlayer.Team
+	end
+	if player.TeamColor and otherPlayer.TeamColor and player.TeamColor ~= BrickColor.new("White") then
+		return player.TeamColor == otherPlayer.TeamColor
+	end
+	return false
+end
+
+local function isAllyModel(model)
+	if not model then return false end
+	local lower = string.lower(model.Name)
+	if string.find(lower, "ally") or string.find(lower, "friend") or string.find(lower, "aliado") or string.find(lower, "compa") then
+		return true
+	end
+	local teamAttr = model:GetAttribute("Team") or model:GetAttribute("TeamColor")
+	local myTeamName = player.Team and player.Team.Name
+	if teamAttr and myTeamName and tostring(teamAttr) == myTeamName then
+		return true
+	end
+	return false
+end
+
+local function enemyHeadCandidates(rootPos)
+	local out = {}
+	local ignore = { player.Character }
+	local seenModels = {}
+
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p ~= player and not isSameTeam(p) then
+			local c = p.Character
+			local r = c and (c:FindFirstChild("HumanoidRootPart") or c.PrimaryPart)
+			local h = c and c:FindFirstChildOfClass("Humanoid")
+			local head = c and c:FindFirstChild("Head")
+			if r and h and h.Health > 0 and head and head:IsA("BasePart") then
+				seenModels[c] = true
+				table.insert(ignore, c)
+				table.insert(out, {
+					model = c,
+					root = r,
+					head = head,
+					name = p.DisplayName,
+					player = p,
+					dist = (head.Position - rootPos).Magnitude,
+				})
+			end
+		end
+	end
+
+	for _, folderName in ipairs({ "Jefes", "Bosses", "Enemies", "NPCs" }) do
+		local folder = workspace:FindFirstChild(folderName)
+		if folder then
+			for _, m in ipairs(folder:GetChildren()) do
+				if not seenModels[m] and m:IsA("Model") and not isAllyModel(m) then
+					local r = m:FindFirstChild("HumanoidRootPart") or m.PrimaryPart
+					local h = m:FindFirstChildOfClass("Humanoid")
+					local head = m:FindFirstChild("Head")
+					if r and (not h or h.Health > 0) and head and head:IsA("BasePart") then
+						seenModels[m] = true
+						table.insert(ignore, m)
+						table.insert(out, {
+							model = m,
+							root = r,
+							head = head,
+							name = m.Name,
+							player = nil,
+							dist = (head.Position - rootPos).Magnitude,
+						})
+					end
+				end
+			end
+		end
+	end
+
+	return out, ignore
+end
+
+local function isCandidateStillValid(cand)
+	if not cand or not cand.model or not cand.model.Parent or not cand.head or not cand.head.Parent then
+		return false
+	end
+	if cand.player and isSameTeam(cand.player) then
+		return false
+	end
+	local h = cand.model:FindFirstChildOfClass("Humanoid")
+	if h and h.Health <= 0 then
+		return false
+	end
+	local r = rootPart()
+	if not r then return false end
+	local d = (cand.head.Position - r.Position).Magnitude
+	if d > AIM_MAX_DISTANCE * 1.15 then
+		return false
+	end
+	cand.dist = d
+	return true
+end
+
+local function pickTargetNearCrosshair(cam, listCandidates)
+	if not cam then return nil end
+	local center = Vector2.new(cam.ViewportSize.X * 0.5, cam.ViewportSize.Y * 0.5)
+	local bestCand, bestScore
+
+	for _, cand in ipairs(listCandidates) do
+		if cand.dist <= AIM_MAX_DISTANCE then
+			local scr, onScreen = cam:WorldToViewportPoint(cand.head.Position)
+			if onScreen and scr.Z > 0 then
+				local screenDist = (Vector2.new(scr.X, scr.Y) - center).Magnitude
+				if screenDist <= 145 then
+					local score = screenDist + (cand.dist * 0.25)
+					if not bestScore or score < bestScore then
+						bestCand, bestScore = cand, score
+					end
+				end
+			end
+		end
+	end
+
+	return bestCand
+end
+
+UIS.InputBegan:Connect(function(input, processed)
+	if processed then return end
+	local t = input.UserInputType
+	if t == Enum.UserInputType.MouseButton1 or t == Enum.UserInputType.Touch then
+		isEngaging = true
+		if state.aimOn then
+			local cam = workspace.CurrentCamera
+			local r = rootPart()
+			if cam and r then
+				local listCandidates = enemyHeadCandidates(r.Position)
+				local chosen = pickTargetNearCrosshair(cam, listCandidates)
+				if chosen then
+					lockedTarget = chosen
+					lastTargetSeenTime = os.clock()
+					targetStatusLbl.Text = "Fijado: " .. chosen.name .. " (Cabeza)"
+				end
+			end
+		end
+	end
+end)
+
+UIS.InputEnded:Connect(function(input)
+	local t = input.UserInputType
+	if t == Enum.UserInputType.MouseButton1 or t == Enum.UserInputType.Touch then
+		isEngaging = false
+	end
+end)
+
+local function equippedWeapon()
+	local c = player.Character
+	if not c then return nil end
+	for _, t in ipairs(c:GetChildren()) do
+		if t:IsA("Tool") then
+			return t
+		end
+	end
+	return nil
+end
+
+local function weaponRange(tool)
+	if not tool then return AIM_MAX_DISTANCE end
+	local i = tool:GetAttribute("WeaponIndex")
+	local w = Config and Config.Weapons and i and Config.Weapons[i]
+	return (w and w.range) or AIM_MAX_DISTANCE
+end
+
+local function isHeadVisibleFrom(originPos, headPart, ignoreList)
+	rayParams.FilterDescendantsInstances = ignoreList
+	local dir = headPart.Position - originPos
+	local res = workspace:Raycast(originPos, dir, rayParams)
+	return res == nil or res.Instance:IsDescendantOf(headPart.Parent)
+end
+
+local autoRotateOff = false
+local function releaseAim()
+	reticle.Visible = false
+	if autoRotateOff and humanoid then
+		humanoid.AutoRotate = true
+	end
+	autoRotateOff = false
+end
+
+local function updateControlledHeadAim()
+	local c = player.Character
+	local tool = equippedWeapon()
+	local root = rootPart()
+	local cam = workspace.CurrentCamera
+	if not c or not root or not humanoid then
+		releaseAim()
+		return
+	end
+
+	if not state.aimOn then
+		releaseAim()
+		return
+	end
+
+	local listCandidates, ignore = enemyHeadCandidates(root.Position)
+
+	if lockedTarget and isCandidateStillValid(lockedTarget) then
+		lastTargetSeenTime = os.clock()
+	elseif lockedTarget and (os.clock() - lastTargetSeenTime) > LOCK_SWITCH_GRACE then
+		clearLockedTarget()
+	end
+
+	if not lockedTarget then
+		local nearCross = pickTargetNearCrosshair(cam, listCandidates)
+		if nearCross then
+			lockedTarget = nearCross
+			lastTargetSeenTime = os.clock()
+			targetStatusLbl.Text = "Fijado: " .. nearCross.name .. " (Cabeza)"
+		end
+	end
+
+	local active = (lockedTarget and isCandidateStillValid(lockedTarget)) and lockedTarget or nil
+	if not active then
+		releaseAim()
+		return
+	end
+
+	local originPos = (cam and cam.CFrame.Position) or (root.Position + Vector3.new(0, 1.5, 0))
+	local visible = isHeadVisibleFrom(originPos, active.head, ignore)
+	if not visible and not isEngaging then
+		releaseAim()
+		return
+	end
+
+	if not autoRotateOff then
+		humanoid.AutoRotate = false
+		autoRotateOff = true
+	end
+
+	local headPos = active.head.Position
+	local alpha = state.strongLock and 1.0 or 0.45
+	local desiredRootCF = CFrame.lookAt(root.Position, Vector3.new(headPos.X, root.Position.Y, headPos.Z))
+	root.CFrame = alpha >= 1 and desiredRootCF or root.CFrame:Lerp(desiredRootCF, alpha)
+
+	if cam then
+		local desiredCamCF = CFrame.lookAt(cam.CFrame.Position, headPos)
+		cam.CFrame = alpha >= 1 and desiredCamCF or cam.CFrame:Lerp(desiredCamCF, alpha)
+
+		reticle.Visible = true
+		reticle.Position = UDim2.fromScale(0.5, 0.5)
+		local inRange = active.dist <= weaponRange(tool)
+		local col = inRange and LOCK_RED or WHITE
+		reticleStroke.Color = col
+		dot.BackgroundColor3 = col
+		reticleText.TextColor3 = col
+		reticleText.Text = "🎯 " .. active.name .. "  " .. math.floor(active.dist) .. "m"
+	end
+
+	targetStatusLbl.Text = "Fijado: " .. active.name .. "  ·  " .. math.floor(active.dist) .. "m"
+
+	if tool and state.autoFireOnTap and isEngaging and active.dist <= weaponRange(tool) then
+		local now = os.clock()
+		if now - lastAutoFire >= 0.08 then
+			lastAutoFire = now
+			pcall(function()
+				tool:Activate()
+			end)
+		end
+	end
+end
+
+pcall(function() RunService:UnbindFromRenderStep(BIND_NAME) end)
+RunService:BindToRenderStep(BIND_NAME, Enum.RenderPriority.Camera.Value + 1, updateControlledHeadAim)
+
+--------------------------------------------------------------------
+-- Circulito flotante y arrastre
+--------------------------------------------------------------------
+local bubble = make("TextButton", {
+	Name = "Burbuja",
+	Size = UDim2.fromOffset(60, 60),
+	BackgroundColor3 = BG,
+	Text = "⚡",
+	TextSize = 28,
+	Font = Enum.Font.GothamBold,
+	TextColor3 = ACCENT,
+	AutoButtonColor = false,
+	Visible = false,
+}, gui)
+corner(bubble, UDim.new(1, 0))
+stroke(bubble, ACCENT, 2)
+
+local function clampPos(obj, x, y)
+	local screen = gui.AbsoluteSize
+	local w, h = obj.Size.X.Offset, obj.Size.Y.Offset
+	return math.clamp(x, 0, math.max(0, screen.X - w)),
+	       math.clamp(y, 0, math.max(0, screen.Y - h))
+end
+
+local function makeDraggable(handle, target, onTap)
+	local dragging, moved = false, false
+	local dragInput, startInput, startPos
+
+	handle.InputBegan:Connect(function(input)
+		local t = input.UserInputType
+		if t == Enum.UserInputType.Touch or t == Enum.UserInputType.MouseButton1 then
+			dragging, moved = true, false
+			dragInput = input
+			startInput = input.Position
+			startPos = target.AbsolutePosition
+		end
+	end)
+
+	UIS.InputChanged:Connect(function(input)
+		if not dragging then return end
+		local isMouse = dragInput.UserInputType == Enum.UserInputType.MouseButton1
+			and input.UserInputType == Enum.UserInputType.MouseMovement
+		if input ~= dragInput and not isMouse then return end
+		local delta = input.Position - startInput
+		if not moved and delta.Magnitude < 8 then return end
+		moved = true
+		local x, y = clampPos(target, startPos.X + delta.X, startPos.Y + delta.Y)
+		target.Position = UDim2.fromOffset(x, y)
+	end)
+
+	UIS.InputEnded:Connect(function(input)
+		if not dragging then return end
+		if input == dragInput or input.UserInputType == Enum.UserInputType.MouseButton1 then
+			dragging = false
+			if not moved and onTap then onTap() end
+		end
+	end)
+end
+
+makeDraggable(titleBar, main)
+
+makeDraggable(bubble, bubble, function()
+	local x, y = clampPos(main, bubble.AbsolutePosition.X, bubble.AbsolutePosition.Y)
+	main.Position = UDim2.fromOffset(x, y)
+	bubble.Visible = false
+	main.Visible = true
+end)
+
+minBtn.Activated:Connect(function()
+	local x, y = clampPos(bubble, main.AbsolutePosition.X, main.AbsolutePosition.Y)
+	bubble.Position = UDim2.fromOffset(x, y)
+	main.Visible = false
+	bubble.Visible = true
+end)
