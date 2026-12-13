@@ -1,6 +1,8 @@
 -- MenuHabilidades.lua
--- * Mantiene velocidad, salto, Aim controlado a cabeza de enemigos, antenita y huevos con regreso a inicio
--- * Agrega: Sin Cooldown (intenta reducir/quitar enfriamientos en poderes equipados) y Carga al mantener presionado
+-- * Velocidad y Salto
+-- * Aim controlado a la cabeza de enemigos + Antenita ON/OFF
+-- * Skin de cualquier usuario de Roblox (por nombre o UserId) + Observar jugador
+-- * Teletransporte a huevos con regreso a inicio
 
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
@@ -24,7 +26,6 @@ local DEFAULT_JUMP = 50
 local AIM_MAX_DISTANCE = 220
 local CROSSHAIR_LOCK_RADIUS = 42
 local BIND_NAME = "MenuHabilidades_PreciseEnemyHeadAim"
-local POWER_BIND_NAME = "MenuHabilidades_PowerChargeAndCooldown"
 
 local ACCENT    = Color3.fromRGB(0, 200, 255)
 local BG        = Color3.fromRGB(22, 22, 32)
@@ -43,8 +44,7 @@ local state = {
 	antennaOn = false,
 	strongLock = true,
 	autoFireOnTap = true,
-	noCooldown = false,
-	holdCharge = false,
+	spectating = false,
 	homeCFrame = nil,
 	returnOnEgg = true,
 	watchingEgg = false,
@@ -174,7 +174,7 @@ local gui = make("ScreenGui", {
 	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 }, playerGui)
 
-local MAIN_W, MAIN_H = 264, 434
+local MAIN_W, MAIN_H = 264, 452
 
 local main = make("Frame", {
 	Name = "Menu",
@@ -226,30 +226,30 @@ local viewEggs = make("Frame", {
 --------------------------------------------------------------------
 local function makeValueRow(y, labelText, valueKey, onKey, step, minV, maxV)
 	local row = make("Frame", {
-		Size = UDim2.new(1, -20, 0, 72),
+		Size = UDim2.new(1, -20, 0, 70),
 		Position = UDim2.fromOffset(10, y),
 		BackgroundColor3 = ROW_BG,
 	}, viewMain)
 	corner(row)
 
-	label({ Size = UDim2.new(1, -90, 0, 28), Position = UDim2.fromOffset(10, 4), Text = labelText }, row)
+	label({ Size = UDim2.new(1, -90, 0, 26), Position = UDim2.fromOffset(10, 4), Text = labelText }, row)
 
 	local toggle = button({
 		Size = UDim2.fromOffset(64, 24),
 		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -8, 0, 6),
+		Position = UDim2.new(1, -8, 0, 5),
 		TextSize = 13,
 	}, row)
 
-	local minus = button({ Size = UDim2.fromOffset(40, 28), Position = UDim2.fromOffset(10, 36), Text = "−", TextSize = 20 }, row)
+	local minus = button({ Size = UDim2.fromOffset(40, 28), Position = UDim2.fromOffset(10, 35), Text = "−", TextSize = 20 }, row)
 
 	local box = make("TextBox", {
 		Size = UDim2.new(1, -120, 0, 28),
-		Position = UDim2.fromOffset(56, 36),
+		Position = UDim2.fromOffset(56, 35),
 		BackgroundColor3 = BTN_BG,
 		ClearTextOnFocus = false,
 		Font = Enum.Font.GothamBold,
-		TextSize = 16,
+		TextSize = 15,
 		TextColor3 = ACCENT,
 	}, row)
 	corner(box, UDim.new(0, 8))
@@ -257,7 +257,7 @@ local function makeValueRow(y, labelText, valueKey, onKey, step, minV, maxV)
 	local plus = button({
 		Size = UDim2.fromOffset(40, 28),
 		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -10, 0, 36),
+		Position = UDim2.new(1, -10, 0, 35),
 		Text = "+",
 		TextSize = 20,
 	}, row)
@@ -287,47 +287,47 @@ local function makeValueRow(y, labelText, valueKey, onKey, step, minV, maxV)
 	refresh()
 end
 
-makeValueRow(6,  "🏃 Velocidad", "speed", "speedOn", 6,  0, 500)
-makeValueRow(84, "🦘 Salto",     "jump",  "jumpOn",  20, 0, 600)
+makeValueRow(4,  "🏃 Velocidad", "speed", "speedOn", 6,  0, 500)
+makeValueRow(78, "🦘 Salto",     "jump",  "jumpOn",  20, 0, 600)
 
 -- Fila: apuntado moderado a cabeza de enemigos + antenita solo a enemigos
 local aimRow = make("Frame", {
-	Size = UDim2.new(1, -20, 0, 102),
-	Position = UDim2.fromOffset(10, 162),
+	Size = UDim2.new(1, -20, 0, 98),
+	Position = UDim2.fromOffset(10, 152),
 	BackgroundColor3 = ROW_BG,
 }, viewMain)
 corner(aimRow)
-label({ Size = UDim2.new(1, -90, 0, 24), Position = UDim2.fromOffset(10, 4), Text = "🎯 Aim Preciso Cabeza" }, aimRow)
+label({ Size = UDim2.new(1, -90, 0, 24), Position = UDim2.fromOffset(10, 3), Text = "🎯 Aim Preciso Cabeza" }, aimRow)
 
 local aimToggle = button({
-	Size = UDim2.fromOffset(64, 24),
+	Size = UDim2.fromOffset(64, 22),
 	AnchorPoint = Vector2.new(1, 0),
-	Position = UDim2.new(1, -8, 0, 5),
+	Position = UDim2.new(1, -8, 0, 4),
 	TextSize = 13,
 }, aimRow)
 
 local antennaBtn = button({
 	Size = UDim2.new(0.5, -12, 0, 22),
-	Position = UDim2.fromOffset(10, 30),
+	Position = UDim2.fromOffset(10, 28),
 	TextSize = 11,
 }, aimRow)
 
 local lockBtn = button({
 	Size = UDim2.new(0.5, -12, 0, 22),
 	AnchorPoint = Vector2.new(1, 0),
-	Position = UDim2.new(1, -10, 0, 30),
+	Position = UDim2.new(1, -10, 0, 28),
 	TextSize = 11,
 }, aimRow)
 
 local fireBtn = button({
 	Size = UDim2.new(1, -20, 0, 22),
-	Position = UDim2.fromOffset(10, 56),
+	Position = UDim2.fromOffset(10, 53),
 	TextSize = 11,
 }, aimRow)
 
 local targetStatusLbl = label({
 	Size = UDim2.new(1, -20, 0, 16),
-	Position = UDim2.fromOffset(10, 81),
+	Position = UDim2.fromOffset(10, 78),
 	Text = "Apunta con la cosita redonda a un enemigo visible",
 	TextSize = 11,
 	TextColor3 = Color3.fromRGB(185, 195, 215),
@@ -378,49 +378,166 @@ fireBtn.Activated:Connect(function()
 end)
 refreshAim()
 
--- Fila: poderes / sin cooldown / carga al mantener presionado
-local powerRow = make("Frame", {
-	Size = UDim2.new(1, -20, 0, 62),
-	Position = UDim2.fromOffset(10, 270),
+--------------------------------------------------------------------
+-- Fila: Skin por usuario + Observar jugador
+--------------------------------------------------------------------
+local socialRow = make("Frame", {
+	Size = UDim2.new(1, -20, 0, 96),
+	Position = UDim2.fromOffset(10, 254),
 	BackgroundColor3 = ROW_BG,
 }, viewMain)
-corner(powerRow)
-label({ Size = UDim2.new(1, -20, 0, 22), Position = UDim2.fromOffset(10, 4), Text = "✨ Poderes" }, powerRow)
+corner(socialRow)
 
-local noCdBtn = button({
-	Size = UDim2.new(0.5, -12, 0, 26),
-	Position = UDim2.fromOffset(10, 30),
-	TextSize = 11,
-}, powerRow)
+label({
+	Size = UDim2.new(1, -20, 0, 20),
+	Position = UDim2.fromOffset(10, 3),
+	Text = "🎭 Skin de usuario y Vista",
+	TextSize = 13,
+	Font = Enum.Font.GothamBold,
+}, socialRow)
 
-local holdChargeBtn = button({
-	Size = UDim2.new(0.5, -12, 0, 26),
+local skinInput = make("TextBox", {
+	Size = UDim2.new(0.62, -12, 0, 26),
+	Position = UDim2.fromOffset(10, 25),
+	BackgroundColor3 = BTN_BG,
+	PlaceholderText = "Usuario o UserId",
+	PlaceholderColor3 = Color3.fromRGB(150, 155, 175),
+	ClearTextOnFocus = false,
+	Font = Enum.Font.GothamMedium,
+	TextSize = 12,
+	TextColor3 = WHITE,
+}, socialRow)
+corner(skinInput, UDim.new(0, 7))
+
+local applySkinBtn = button({
+	Size = UDim2.new(0.38, -12, 0, 26),
 	AnchorPoint = Vector2.new(1, 0),
-	Position = UDim2.new(1, -10, 0, 30),
-	TextSize = 11,
-}, powerRow)
+	Position = UDim2.new(1, -10, 0, 25),
+	Text = "Aplicar",
+	TextSize = 12,
+}, socialRow)
 
-local function refreshPowerUI()
-	noCdBtn.Text = state.noCooldown and "⚡ Sin CD: ON" or "⚡ Sin CD: OFF"
-	noCdBtn.BackgroundColor3 = state.noCooldown and ON_COLOR or BTN_BG
-	holdChargeBtn.Text = state.holdCharge and "🔥 Cargar Hold: ON" or "🔥 Cargar Hold: OFF"
-	holdChargeBtn.BackgroundColor3 = state.holdCharge and ON_COLOR or BTN_BG
+local specCycleBtn = button({
+	Size = UDim2.new(0.62, -12, 0, 24),
+	Position = UDim2.fromOffset(10, 56),
+	Text = "👁️ Observar: OFF",
+	TextSize = 11,
+}, socialRow)
+
+local specResetBtn = button({
+	Size = UDim2.new(0.38, -12, 0, 24),
+	AnchorPoint = Vector2.new(1, 0),
+	Position = UDim2.new(1, -10, 0, 56),
+	Text = "Mi vista",
+	TextSize = 11,
+}, socialRow)
+
+local socialStatus = label({
+	Size = UDim2.new(1, -20, 0, 14),
+	Position = UDim2.fromOffset(10, 81),
+	Text = "Escribe un usuario o UserId para probar skin",
+	TextSize = 10,
+	TextColor3 = Color3.fromRGB(180, 190, 210),
+	TextTruncate = Enum.TextTruncate.AtEnd,
+}, socialRow)
+
+local function applyUserSkin(queryText)
+	local hum = humanoid or (player.Character and player.Character:FindFirstChildOfClass("Humanoid"))
+	if not hum then
+		socialStatus.Text = "Espera a tener personaje activo"
+		return
+	end
+	local trimmed = string.gsub(tostring(queryText or ""), "^%s*(.-)%s*$", "%1")
+	if trimmed == "" then
+		socialStatus.Text = "Escribe un nombre o UserId"
+		return
+	end
+
+	socialStatus.Text = "Cargando skin..."
+	task.spawn(function()
+		local userId = tonumber(trimmed)
+		if not userId then
+			local okId, resId = pcall(function()
+				return Players:GetUserIdFromNameAsync(trimmed)
+			end)
+			if okId and resId then
+				userId = resId
+			end
+		end
+
+		if not userId then
+			socialStatus.Text = "Usuario no encontrado"
+			return
+		end
+
+		local okDesc, desc = pcall(function()
+			return Players:GetHumanoidDescriptionFromUserId(userId)
+		end)
+		if not okDesc or not desc then
+			socialStatus.Text = "No se pudo obtener el avatar"
+			return
+		end
+
+		local okApply = pcall(function()
+			hum:ApplyDescription(desc)
+		end)
+		if okApply then
+			socialStatus.Text = "Skin aplicada (" .. tostring(userId) .. ")"
+		else
+			socialStatus.Text = "El juego bloqueó el cambio de skin"
+		end
+	end)
 end
 
-noCdBtn.Activated:Connect(function()
-	state.noCooldown = not state.noCooldown
-	refreshPowerUI()
+applySkinBtn.Activated:Connect(function()
+	applyUserSkin(skinInput.Text)
 end)
-holdChargeBtn.Activated:Connect(function()
-	state.holdCharge = not state.holdCharge
-	refreshPowerUI()
+
+local specIndex = 0
+local function resetCameraToSelf()
+	state.spectating = false
+	specCycleBtn.Text = "👁️ Observar: OFF"
+	specCycleBtn.BackgroundColor3 = BTN_BG
+	local cam = workspace.CurrentCamera
+	local hum = humanoid or (player.Character and player.Character:FindFirstChildOfClass("Humanoid"))
+	if cam and hum then
+		cam.CameraType = Enum.CameraType.Custom
+		cam.CameraSubject = hum
+	end
+	socialStatus.Text = "Vista devuelta a tu personaje"
+end
+
+specCycleBtn.Activated:Connect(function()
+	local others = {}
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p ~= player and p.Character and p.Character:FindFirstChildOfClass("Humanoid") then
+			table.insert(others, p)
+		end
+	end
+	if #others == 0 then
+		socialStatus.Text = "No hay otros jugadores disponibles"
+		return
+	end
+	specIndex = (specIndex % #others) + 1
+	local targetPlr = others[specIndex]
+	local targetHum = targetPlr.Character:FindFirstChildOfClass("Humanoid")
+	local cam = workspace.CurrentCamera
+	if cam and targetHum then
+		state.spectating = true
+		cam.CameraType = Enum.CameraType.Custom
+		cam.CameraSubject = targetHum
+		specCycleBtn.Text = "👁️ " .. targetPlr.DisplayName
+		specCycleBtn.BackgroundColor3 = ON_COLOR
+		socialStatus.Text = "Observando a " .. targetPlr.Name
+	end
 end)
-refreshPowerUI()
+
+specResetBtn.Activated:Connect(resetCameraToSelf)
 
 -- Fila: abrir lista de huevos
 local eggsBtn = button({
-	Size = UDim2.new(1, -20, 0, 40),
-	Position = UDim2.fromOffset(10, 340),
+	Size = UDim2.new(1, -20, 0, 38),
+	Position = UDim2.fromOffset(10, 356),
 	Text = "🥚 Teletransporte a huevos",
 	BackgroundColor3 = ROW_BG,
 }, viewMain)
@@ -1217,62 +1334,6 @@ end
 
 pcall(function() RunService:UnbindFromRenderStep(BIND_NAME) end)
 RunService:BindToRenderStep(BIND_NAME, Enum.RenderPriority.Camera.Value + 1, updatePreciseEnemyHeadAim)
-
---------------------------------------------------------------------
--- Sin Cooldown y Carga al mantener presionado en poderes/herramientas
---------------------------------------------------------------------
-local function isCooldownName(nameStr)
-	if typeof(nameStr) ~= "string" then return false end
-	local l = string.lower(nameStr)
-	return string.find(l, "cooldown") ~= nil
-		or string.find(l, "cd") ~= nil
-		or string.find(l, "reload") ~= nil
-		or string.find(l, "debounce") ~= nil
-end
-
-local function clearCooldownsOnObject(inst)
-	if not inst then return end
-	for attrName, attrVal in pairs(inst:GetAttributes()) do
-		if isCooldownName(attrName) and typeof(attrVal) == "number" and attrVal > 0 then
-			pcall(function()
-				inst:SetAttribute(attrName, 0)
-			end)
-		end
-	end
-	for _, desc in ipairs(inst:GetDescendants()) do
-		if desc:IsA("NumberValue") or desc:IsA("IntValue") then
-			if isCooldownName(desc.Name) and desc.Value > 0 then
-				pcall(function() desc.Value = 0 end)
-			end
-		elseif desc:IsA("BoolValue") then
-			if isCooldownName(desc.Name) and desc.Value == true then
-				pcall(function() desc.Value = false end)
-			end
-		end
-	end
-end
-
-local lastChargePulse = 0
-local function updatePowerMods()
-	local tool = equippedWeapon()
-	if state.noCooldown then
-		clearCooldownsOnObject(tool)
-		clearCooldownsOnObject(player.Character)
-	end
-
-	if state.holdCharge and isEngaging and tool then
-		local now = os.clock()
-		if now - lastChargePulse >= 0.14 then
-			lastChargePulse = now
-			pcall(function()
-				tool:Activate()
-			end)
-		end
-	end
-end
-
-pcall(function() RunService:UnbindFromRenderStep(POWER_BIND_NAME) end)
-RunService:BindToRenderStep(POWER_BIND_NAME, Enum.RenderPriority.Camera.Value + 2, updatePowerMods)
 
 --------------------------------------------------------------------
 -- Circulito flotante y arrastre
