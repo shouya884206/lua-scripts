@@ -1,7 +1,7 @@
 -- MenuHabilidades.lua
 -- * Velocidad y Salto
--- * Aim táctil/duelo (Cabeza / Cuerpo): referencia de disparo sin mover personaje ni desviar el punto de toque
--- * Antenita ON/OFF + Teletransporte a huevos con regreso a inicio
+-- * Aim con botón flotante "🎯 DISPARAR" (arrastrable + candado 🔒/🔓 para fijarlo y que no se mueva al disparar)
+-- * Antena ON/OFF + Teletransporte a huevos con regreso a inicio
 
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
@@ -22,9 +22,8 @@ end)
 --------------------------------------------------------------------
 local DEFAULT_SPEED = 16
 local DEFAULT_JUMP = 50
-local AIM_MAX_DISTANCE = 180
+local AIM_MAX_DISTANCE = 220
 local ANTENNA_MAX_DISTANCE = 115
-local CROSSHAIR_LOCK_RADIUS = 55
 local BIND_NAME = "MenuHabilidades_PreciseAim"
 
 local ACCENT    = Color3.fromRGB(0, 200, 255)
@@ -44,6 +43,7 @@ local state = {
 	aimPart = "Cuerpo", -- "Cabeza" o "Cuerpo"
 	antennaOn = false,
 	strongLock = false,
+	shootButtonLocked = true, -- Fijo por defecto para que no se corra al disparar
 	homeCFrame = nil,
 	returnOnEgg = true,
 	watchingEgg = false,
@@ -305,14 +305,55 @@ end
 makeValueRow(6,  "🏃 Velocidad", "speed", "speedOn", 6,  0, 500)
 makeValueRow(84, "🦘 Salto",     "jump",  "jumpOn",  20, 0, 600)
 
--- Fila: Aim Cabeza / Cuerpo + antenita + fijado
+-- Contenedor flotante del botón de disparo + candado para fijarlo/moverlo
+local shootHolder = make("Frame", {
+	Name = "ContenedorDisparoAim",
+	Size = UDim2.fromOffset(92, 92),
+	Position = UDim2.new(1, -120, 0.60, 0),
+	BackgroundTransparency = 1,
+	Visible = false,
+	ZIndex = 10,
+}, gui)
+
+local shootBtn = make("TextButton", {
+	Name = "BotonDisparoAim",
+	Size = UDim2.fromOffset(76, 76),
+	Position = UDim2.fromOffset(8, 12),
+	BackgroundColor3 = LOCK_RED,
+	Text = "🎯\nDISPARAR",
+	TextSize = 12,
+	Font = Enum.Font.GothamBold,
+	TextColor3 = WHITE,
+	AutoButtonColor = true,
+	ZIndex = 10,
+}, shootHolder)
+corner(shootBtn, UDim.new(1, 0))
+local shootStroke = stroke(shootBtn, WHITE, 2)
+
+local pinBtn = make("TextButton", {
+	Name = "CandadoDisparo",
+	Size = UDim2.fromOffset(30, 30),
+	AnchorPoint = Vector2.new(1, 0),
+	Position = UDim2.new(1, -2, 0, 0),
+	BackgroundColor3 = BG,
+	Text = "🔒",
+	TextSize = 14,
+	Font = Enum.Font.GothamBold,
+	TextColor3 = WHITE,
+	AutoButtonColor = true,
+	ZIndex = 12,
+}, shootHolder)
+corner(pinBtn, UDim.new(1, 0))
+stroke(pinBtn, ON_COLOR, 1.5)
+
+-- Fila: Aim Cabeza / Cuerpo + antena + modo
 local aimRow = make("Frame", {
 	Size = UDim2.new(1, -20, 0, 126),
 	Position = UDim2.fromOffset(10, 162),
 	BackgroundColor3 = ROW_BG,
 }, viewMain)
 corner(aimRow)
-label({ Size = UDim2.new(1, -90, 0, 24), Position = UDim2.fromOffset(10, 4), Text = "🎯 Aim Toque / Duelo" }, aimRow)
+label({ Size = UDim2.new(1, -90, 0, 24), Position = UDim2.fromOffset(10, 4), Text = "🎯 Aim + Botón Disparo" }, aimRow)
 
 local aimToggle = button({
 	Size = UDim2.fromOffset(64, 24),
@@ -329,126 +370,3 @@ local partBtn = button({
 
 local antennaBtn = button({
 	Size = UDim2.new(0.5, -12, 0, 24),
-	AnchorPoint = Vector2.new(1, 0),
-	Position = UDim2.new(1, -10, 0, 30),
-	TextSize = 11,
-}, aimRow)
-
-local lockBtn = button({
-	Size = UDim2.new(1, -20, 0, 24),
-	Position = UDim2.fromOffset(10, 58),
-	TextSize = 11,
-}, aimRow)
-
-local targetStatusLbl = label({
-	Size = UDim2.new(1, -20, 0, 28),
-	Position = UDim2.fromOffset(10, 88),
-	Text = "Toca donde quieras que vaya la bala · Movilidad libre",
-	TextSize = 11,
-	TextWrapped = true,
-	TextColor3 = Color3.fromRGB(185, 195, 215),
-}, aimRow)
-
-local lockedTarget
-local activeTouchPos = nil
-local isTouchingScreen = false
-
-local function clearLockedTarget()
-	lockedTarget = nil
-	if state.aimOn then
-		targetStatusLbl.Text = "Modo: " .. state.aimPart .. " · Toca al rival o pantalla"
-	else
-		targetStatusLbl.Text = "Aim desactivado"
-	end
-end
-
-local function refreshAim()
-	aimToggle.Text = state.aimOn and "ON" or "OFF"
-	aimToggle.BackgroundColor3 = state.aimOn and ON_COLOR or OFF_COLOR
-	partBtn.Text = state.aimPart == "Cabeza" and "🎯 Zona: Cabeza" or "🛡️ Zona: Cuerpo"
-	partBtn.BackgroundColor3 = state.aimPart == "Cabeza" and BTN_BG or ACCENT
-	partBtn.TextColor3 = state.aimPart == "Cabeza" and WHITE or BG
-	antennaBtn.Text = state.antennaOn and "📡 Antena: ON" or "📡 Antena: OFF"
-	antennaBtn.BackgroundColor3 = state.antennaOn and ON_COLOR or BTN_BG
-	lockBtn.Text = state.strongLock and "Guía: Firme" or "Guía: Suave"
-end
-
-aimToggle.Activated:Connect(function()
-	state.aimOn = not state.aimOn
-	refreshAim()
-	if state.aimOn then
-		targetStatusLbl.Text = "Modo: " .. state.aimPart .. " · Toca al rival o pantalla"
-	else
-		clearLockedTarget()
-	end
-end)
-
-partBtn.Activated:Connect(function()
-	state.aimPart = (state.aimPart == "Cuerpo") and "Cabeza" or "Cuerpo"
-	lockedTarget = nil
-	refreshAim()
-	if state.aimOn then
-		targetStatusLbl.Text = "Zona cambiada a " .. state.aimPart
-	end
-end)
-
-antennaBtn.Activated:Connect(function()
-	state.antennaOn = not state.antennaOn
-	refreshAim()
-end)
-
-lockBtn.Activated:Connect(function()
-	state.strongLock = not state.strongLock
-	refreshAim()
-end)
-
-refreshAim()
-
--- Fila: abrir lista de huevos
-local eggsBtn = button({
-	Size = UDim2.new(1, -20, 0, 40),
-	Position = UDim2.fromOffset(10, 296),
-	Text = "🥚 Teletransporte a huevos",
-	BackgroundColor3 = ROW_BG,
-}, viewMain)
-stroke(eggsBtn, ACCENT, 1)
-
---------------------------------------------------------------------
--- Vista: lista de huevos + punto de inicio
---------------------------------------------------------------------
-local backBtn = button({ Size = UDim2.fromOffset(76, 28), Position = UDim2.fromOffset(8, 4), Text = "← Volver", TextSize = 13 }, viewEggs)
-local reloadBtn = button({
-	Size = UDim2.fromOffset(78, 28),
-	AnchorPoint = Vector2.new(1, 0),
-	Position = UDim2.new(1, -8, 0, 4),
-	Text = "↻ Buscar",
-	TextSize = 13,
-}, viewEggs)
-
-local homeBar = make("Frame", {
-	Size = UDim2.new(1, -16, 0, 30),
-	Position = UDim2.fromOffset(8, 36),
-	BackgroundColor3 = ROW_BG,
-}, viewEggs)
-corner(homeBar, UDim.new(0, 8))
-
-local saveHomeBtn = button({
-	Size = UDim2.new(0.42, -4, 1, -4),
-	Position = UDim2.fromOffset(2, 2),
-	Text = "📍 Guardar",
-	TextSize = 12,
-}, homeBar)
-
-local goHomeBtn = button({
-	Size = UDim2.new(0.30, -4, 1, -4),
-	Position = UDim2.new(0.42, 2, 0, 2),
-	Text = "↩ Inicio",
-	TextSize = 12,
-}, homeBar)
-
-local autoReturnBtn = button({
-	Size = UDim2.new(0.28, -4, 1, -4),
-	AnchorPoint = Vector2.new(1, 0),
-	Position = UDim2.new(1, -2, 0, 2),
-	TextSize = 11,
-}, homeBar)
