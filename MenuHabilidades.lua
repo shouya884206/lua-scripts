@@ -1,8 +1,8 @@
 -- MenuHabilidades.lua
--- * Nunca apunta a compañeros ni aliados
--- * Solo fija a la cabeza cuando la mirilla apunta directamente al enemigo
--- * Mantiene el bloqueo controlado en ese enemigo sin saltar entre blancos
--- * Incluye Antenita ON/OFF y teletransporte a huevos con regreso a inicio
+-- * Antenita SOLO a enemigos (nunca a compañeros)
+-- * Autoapuntado moderado y preciso SOLO a enemigos visibles, fijando a la cabeza (Head)
+-- * Fija al enemigo cuando apuntas/disparas con la cosita redonda y se queda ahí sin brincar entre blancos
+-- * Mantiene velocidad, salto y huevos con regreso a inicio
 
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
@@ -24,8 +24,8 @@ end)
 local DEFAULT_SPEED = 16
 local DEFAULT_JUMP = 50
 local AIM_MAX_DISTANCE = 220
-local CROSSHAIR_LOCK_RADIUS = 38 -- píxeles desde el centro para enganchar al apuntar
-local BIND_NAME = "MenuHabilidades_StrictEnemyHeadAim"
+local CROSSHAIR_LOCK_RADIUS = 42 -- qué tan cerca de la cosita redonda debe estar la cabeza del enemigo
+local BIND_NAME = "MenuHabilidades_PreciseEnemyHeadAim"
 
 local ACCENT    = Color3.fromRGB(0, 200, 255)
 local BG        = Color3.fromRGB(22, 22, 32)
@@ -289,14 +289,14 @@ end
 makeValueRow(6,  "🏃 Velocidad", "speed", "speedOn", 6,  0, 500)
 makeValueRow(88, "🦘 Salto",     "jump",  "jumpOn",  20, 0, 600)
 
--- Fila: apuntado solo a enemigo al poner la mirilla + antenita
+-- Fila: apuntado moderado a cabeza de enemigos + antenita solo a enemigos
 local aimRow = make("Frame", {
 	Size = UDim2.new(1, -20, 0, 104),
 	Position = UDim2.fromOffset(10, 170),
 	BackgroundColor3 = ROW_BG,
 }, viewMain)
 corner(aimRow)
-label({ Size = UDim2.new(1, -90, 0, 26), Position = UDim2.fromOffset(10, 4), Text = "🎯 Aim Enemigo (Mirilla)" }, aimRow)
+label({ Size = UDim2.new(1, -90, 0, 26), Position = UDim2.fromOffset(10, 4), Text = "🎯 Aim Preciso Cabeza" }, aimRow)
 
 local aimToggle = button({
 	Size = UDim2.fromOffset(64, 24),
@@ -327,7 +327,7 @@ local fireBtn = button({
 local targetStatusLbl = label({
 	Size = UDim2.new(1, -20, 0, 16),
 	Position = UDim2.fromOffset(10, 84),
-	Text = "Pon la mirilla sobre un enemigo para fijar",
+	Text = "Apunta con la cosita redonda a un enemigo visible",
 	TextSize = 11,
 	TextColor3 = Color3.fromRGB(185, 195, 215),
 	TextTruncate = Enum.TextTruncate.AtEnd,
@@ -338,7 +338,7 @@ local lockedTarget -- { model, root, head, name, player }
 local function clearLockedTarget()
 	lockedTarget = nil
 	if state.aimOn then
-		targetStatusLbl.Text = "Pon la mirilla sobre un enemigo para fijar"
+		targetStatusLbl.Text = "Apunta con la cosita redonda a un enemigo visible"
 	else
 		targetStatusLbl.Text = "Aim desactivado"
 	end
@@ -350,7 +350,7 @@ local function refreshAim()
 	antennaBtn.Text = state.antennaOn and "📡 Antenita: ON" or "📡 Antenita: OFF"
 	antennaBtn.BackgroundColor3 = state.antennaOn and ON_COLOR or BTN_BG
 	lockBtn.Text = state.strongLock and "Pegado: Fuerte" or "Pegado: Suave"
-	fireBtn.Text = state.autoFireOnTap and "AutoDisparo al apuntar: ON" or "AutoDisparo al apuntar: OFF"
+	fireBtn.Text = state.autoFireOnTap and "AutoDisparo: ON" or "AutoDisparo: OFF"
 	fireBtn.BackgroundColor3 = state.autoFireOnTap and ON_COLOR or BTN_BG
 	if not state.aimOn then
 		clearLockedTarget()
@@ -720,7 +720,175 @@ end)
 reloadBtn.Activated:Connect(fillEggs)
 
 --------------------------------------------------------------------
--- Antenitas (tracers hacia enemigos válidos)
+-- Filtro estricto de enemigos (excluye compañeros / aliados)
+--------------------------------------------------------------------
+local function hasAllyKeyword(str)
+	if typeof(str) ~= "string" then return false end
+	local l = string.lower(str)
+	return string.find(l, "ally") ~= nil
+		or string.find(l, "friend") ~= nil
+		or string.find(l, "aliado") ~= nil
+		or string.find(l, "compa") ~= nil
+		or string.find(l, "teammate") ~= nil
+		or string.find(l, "squad") ~= nil
+		or string.find(l, "friendly") ~= nil
+end
+
+local function isSameTeamPlayer(otherPlayer)
+	if not otherPlayer or otherPlayer == player then return true end
+
+	if player.Team and otherPlayer.Team then
+		return player.Team == otherPlayer.Team
+	end
+
+	if player.TeamColor and otherPlayer.TeamColor
+		and player.TeamColor ~= BrickColor.new("White")
+		and otherPlayer.TeamColor ~= BrickColor.new("White") then
+		return player.TeamColor == otherPlayer.TeamColor
+	end
+
+	local myTeamAttr = player:GetAttribute("Team") or player:GetAttribute("Squad") or player:GetAttribute("Side") or player:GetAttribute("Faction")
+	local otherTeamAttr = otherPlayer:GetAttribute("Team") or otherPlayer:GetAttribute("Squad") or otherPlayer:GetAttribute("Side") or otherPlayer:GetAttribute("Faction")
+	if myTeamAttr ~= nil and otherTeamAttr ~= nil and tostring(myTeamAttr) == tostring(otherTeamAttr) then
+		return true
+	end
+
+	return false
+end
+
+local function hasAllyVisualOrTag(model)
+	if not model then return false end
+	local myTeamColor = player.TeamColor and player.TeamColor.Color
+
+	for _, desc in ipairs(model:GetDescendants()) do
+		if hasAllyKeyword(desc.Name) then
+			return true
+		end
+		if desc:IsA("TextLabel") or desc:IsA("TextButton") then
+			if hasAllyKeyword(desc.Text) then
+				return true
+			end
+		elseif desc:IsA("Highlight") then
+			if myTeamColor and (desc.FillColor - myTeamColor).Magnitude < 0.15 then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+local function isAllyInstance(inst)
+	if not inst or inst == player.Character then return true end
+	local curr = inst
+	local myTeamName = player.Team and player.Team.Name
+	local myTeamAttr = player:GetAttribute("Team") or player:GetAttribute("Squad") or player:GetAttribute("Side") or player:GetAttribute("Faction")
+
+	while curr and curr ~= workspace do
+		if hasAllyKeyword(curr.Name) then
+			return true
+		end
+		local teamAttr = curr:GetAttribute("Team") or curr:GetAttribute("TeamColor") or curr:GetAttribute("Squad") or curr:GetAttribute("Side") or curr:GetAttribute("Faction")
+		if teamAttr ~= nil then
+			if myTeamName and tostring(teamAttr) == myTeamName then
+				return true
+			end
+			if myTeamAttr ~= nil and tostring(teamAttr) == tostring(myTeamAttr) then
+				return true
+			end
+		end
+		if curr:GetAttribute("Ally") == true or curr:GetAttribute("Friendly") == true or curr:GetAttribute("Teammate") == true then
+			return true
+		end
+		curr = curr.Parent
+	end
+
+	if inst:IsA("Model") and hasAllyVisualOrTag(inst) then
+		return true
+	end
+
+	return false
+end
+
+local function enemyHeadCandidates(rootPos)
+	local out = {}
+	local ignore = { player.Character }
+	local seenModels = {}
+
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p ~= player and not isSameTeamPlayer(p) then
+			local c = p.Character
+			local r = c and (c:FindFirstChild("HumanoidRootPart") or c.PrimaryPart)
+			local h = c and c:FindFirstChildOfClass("Humanoid")
+			local head = c and c:FindFirstChild("Head")
+			if r and h and h.Health > 0 and head and head:IsA("BasePart") and not isAllyInstance(c) then
+				seenModels[c] = true
+				table.insert(ignore, c)
+				table.insert(out, {
+					model = c,
+					root = r,
+					head = head,
+					name = p.DisplayName,
+					player = p,
+					dist = (head.Position - rootPos).Magnitude,
+				})
+			end
+		end
+	end
+
+	for _, folderName in ipairs({ "Jefes", "Bosses", "Enemies", "NPCs" }) do
+		local folder = workspace:FindFirstChild(folderName)
+		if folder and not isAllyInstance(folder) then
+			for _, m in ipairs(folder:GetChildren()) do
+				if not seenModels[m] and m:IsA("Model") and not isAllyInstance(m) then
+					local r = m:FindFirstChild("HumanoidRootPart") or m.PrimaryPart
+					local h = m:FindFirstChildOfClass("Humanoid")
+					local head = m:FindFirstChild("Head")
+					if r and (not h or h.Health > 0) and head and head:IsA("BasePart") then
+						seenModels[m] = true
+						table.insert(ignore, m)
+						table.insert(out, {
+							model = m,
+							root = r,
+							head = head,
+							name = m.Name,
+							player = nil,
+							dist = (head.Position - rootPos).Magnitude,
+						})
+					end
+				end
+			end
+		end
+	end
+
+	return out, ignore
+end
+
+local function isEnemyCandidateStillValid(cand)
+	if not cand or not cand.model or not cand.model.Parent or not cand.head or not cand.head.Parent then
+		return false
+	end
+	if cand.player and isSameTeamPlayer(cand.player) then
+		return false
+	end
+	if isAllyInstance(cand.model) then
+		return false
+	end
+	local h = cand.model:FindFirstChildOfClass("Humanoid")
+	if h and h.Health <= 0 then
+		return false
+	end
+	local r = rootPart()
+	if not r then return false end
+	local d = (cand.head.Position - r.Position).Magnitude
+	if d > AIM_MAX_DISTANCE * 1.1 then
+		return false
+	end
+	cand.dist = d
+	return true
+end
+
+--------------------------------------------------------------------
+-- Antenitas (SOLO hacia enemigos)
 --------------------------------------------------------------------
 local antennaLayer = make("Frame", {
 	Name = "Antenitas",
@@ -813,7 +981,7 @@ local function updateAntennas(cam, enemyList, activeHead)
 end
 
 --------------------------------------------------------------------
--- Puntito / mirilla central y bloqueo solo al apuntar a enemigo
+-- Cosita redonda / mirilla y fijado moderado solo a cabeza de enemigo
 --------------------------------------------------------------------
 local reticle = make("Frame", {
 	Size = UDim2.fromOffset(12, 12),
@@ -849,125 +1017,21 @@ local lastAutoFire = 0
 local rayParams = RaycastParams.new()
 rayParams.FilterType = Enum.RaycastFilterType.Exclude
 
-local function isSameTeam(otherPlayer)
-	if not otherPlayer then return false end
-	if player.Team and otherPlayer.Team then
-		return player.Team == otherPlayer.Team
-	end
-	if player.TeamColor and otherPlayer.TeamColor and player.TeamColor ~= BrickColor.new("White") then
-		return player.TeamColor == otherPlayer.TeamColor
-	end
-	return false
+local function isHeadVisibleFrom(originPos, headPart, ignoreList)
+	rayParams.FilterDescendantsInstances = ignoreList
+	local dir = headPart.Position - originPos
+	local res = workspace:Raycast(originPos, dir, rayParams)
+	return res == nil or res.Instance:IsDescendantOf(headPart.Parent)
 end
 
-local function isAllyInstance(inst)
-	if not inst then return false end
-	local curr = inst
-	while curr and curr ~= workspace do
-		local lower = string.lower(curr.Name)
-		if string.find(lower, "ally") or string.find(lower, "friend") or string.find(lower, "aliado")
-			or string.find(lower, "compa") or string.find(lower, "teammate") then
-			return true
-		end
-		local teamAttr = curr:GetAttribute("Team") or curr:GetAttribute("TeamColor") or curr:GetAttribute("Ally")
-		if teamAttr == true then
-			return true
-		end
-		local myTeamName = player.Team and player.Team.Name
-		if teamAttr and myTeamName and tostring(teamAttr) == myTeamName then
-			return true
-		end
-		curr = curr.Parent
-	end
-	return false
-end
-
-local function enemyHeadCandidates(rootPos)
-	local out = {}
-	local ignore = { player.Character }
-	local seenModels = {}
-
-	for _, p in ipairs(Players:GetPlayers()) do
-		if p ~= player and not isSameTeam(p) then
-			local c = p.Character
-			local r = c and (c:FindFirstChild("HumanoidRootPart") or c.PrimaryPart)
-			local h = c and c:FindFirstChildOfClass("Humanoid")
-			local head = c and c:FindFirstChild("Head")
-			if r and h and h.Health > 0 and head and head:IsA("BasePart") and not isAllyInstance(c) then
-				seenModels[c] = true
-				table.insert(ignore, c)
-				table.insert(out, {
-					model = c,
-					root = r,
-					head = head,
-					name = p.DisplayName,
-					player = p,
-					dist = (head.Position - rootPos).Magnitude,
-				})
-			end
-		end
-	end
-
-	for _, folderName in ipairs({ "Jefes", "Bosses", "Enemies", "NPCs" }) do
-		local folder = workspace:FindFirstChild(folderName)
-		if folder and not isAllyInstance(folder) then
-			for _, m in ipairs(folder:GetChildren()) do
-				if not seenModels[m] and m:IsA("Model") and not isAllyInstance(m) then
-					local r = m:FindFirstChild("HumanoidRootPart") or m.PrimaryPart
-					local h = m:FindFirstChildOfClass("Humanoid")
-					local head = m:FindFirstChild("Head")
-					if r and (not h or h.Health > 0) and head and head:IsA("BasePart") then
-						seenModels[m] = true
-						table.insert(ignore, m)
-						table.insert(out, {
-							model = m,
-							root = r,
-							head = head,
-							name = m.Name,
-							player = nil,
-							dist = (head.Position - rootPos).Magnitude,
-						})
-					end
-				end
-			end
-		end
-	end
-
-	return out, ignore
-end
-
-local function isCandidateStillValid(cand)
-	if not cand or not cand.model or not cand.model.Parent or not cand.head or not cand.head.Parent then
-		return false
-	end
-	if cand.player and isSameTeam(cand.player) then
-		return false
-	end
-	if isAllyInstance(cand.model) then
-		return false
-	end
-	local h = cand.model:FindFirstChildOfClass("Humanoid")
-	if h and h.Health <= 0 then
-		return false
-	end
-	local r = rootPart()
-	if not r then return false end
-	local d = (cand.head.Position - r.Position).Magnitude
-	if d > AIM_MAX_DISTANCE * 1.1 then
-		return false
-	end
-	cand.dist = d
-	return true
-end
-
--- Solo selecciona al enemigo cuando tu mirilla apunta directamente sobre él
-local function pickEnemyUnderCrosshair(cam, listCandidates)
+-- Solo selecciona al enemigo visible cuando tu cosita redonda está encima de él
+local function pickVisibleEnemyUnderCrosshair(cam, originPos, listCandidates, ignore)
 	if not cam then return nil end
 	local center = Vector2.new(cam.ViewportSize.X * 0.5, cam.ViewportSize.Y * 0.5)
 	local bestCand, bestScreenDist
 
 	for _, cand in ipairs(listCandidates) do
-		if cand.dist <= AIM_MAX_DISTANCE then
+		if cand.dist <= AIM_MAX_DISTANCE and isHeadVisibleFrom(originPos, cand.head, ignore) then
 			local scr, onScreen = cam:WorldToViewportPoint(cand.head.Position)
 			if onScreen and scr.Z > 0 then
 				local screenDist = (Vector2.new(scr.X, scr.Y) - center).Magnitude
@@ -1016,13 +1080,6 @@ local function weaponRange(tool)
 	return (w and w.range) or AIM_MAX_DISTANCE
 end
 
-local function isHeadVisibleFrom(originPos, headPart, ignoreList)
-	rayParams.FilterDescendantsInstances = ignoreList
-	local dir = headPart.Position - originPos
-	local res = workspace:Raycast(originPos, dir, rayParams)
-	return res == nil or res.Instance:IsDescendantOf(headPart.Parent)
-end
-
 local autoRotateOff = false
 local function releaseAim()
 	reticle.Visible = false
@@ -1032,7 +1089,7 @@ local function releaseAim()
 	autoRotateOff = false
 end
 
-local function updateStrictEnemyHeadAim()
+local function updatePreciseEnemyHeadAim()
 	local c = player.Character
 	local tool = equippedWeapon()
 	local root = rootPart()
@@ -1051,21 +1108,22 @@ local function updateStrictEnemyHeadAim()
 		return
 	end
 
-	-- Si el blanco fijado ya no es válido (murió, salió o se volvió aliado), soltamos sin brincar a cualquiera
-	if lockedTarget and not isCandidateStillValid(lockedTarget) then
+	local originPos = (cam and cam.CFrame.Position) or (root.Position + Vector3.new(0, 1.5, 0))
+
+	if lockedTarget and not isEnemyCandidateStillValid(lockedTarget) then
 		clearLockedTarget()
 	end
 
-	-- Solo fijamos cuando la mirilla está sobre un enemigo válido
+	-- Engancha solo cuando la cosita redonda está sobre un enemigo visible
 	if not lockedTarget then
-		local aimedEnemy = pickEnemyUnderCrosshair(cam, listCandidates)
+		local aimedEnemy = pickVisibleEnemyUnderCrosshair(cam, originPos, listCandidates, ignore)
 		if aimedEnemy then
 			lockedTarget = aimedEnemy
-			targetStatusLbl.Text = "Enemigo fijado: " .. aimedEnemy.name .. " (Cabeza)"
+			targetStatusLbl.Text = "Enemigo: " .. aimedEnemy.name .. " (Cabeza)"
 		end
 	end
 
-	local active = (lockedTarget and isCandidateStillValid(lockedTarget)) and lockedTarget or nil
+	local active = (lockedTarget and isEnemyCandidateStillValid(lockedTarget)) and lockedTarget or nil
 	updateAntennas(cam, listCandidates, active and active.head or nil)
 
 	if not active then
@@ -1073,9 +1131,8 @@ local function updateStrictEnemyHeadAim()
 		return
 	end
 
-	local originPos = (cam and cam.CFrame.Position) or (root.Position + Vector3.new(0, 1.5, 0))
 	local visible = isHeadVisibleFrom(originPos, active.head, ignore)
-	if not visible and not isEngaging then
+	if not visible then
 		clearLockedTarget()
 		releaseAim()
 		return
@@ -1107,7 +1164,6 @@ local function updateStrictEnemyHeadAim()
 
 	targetStatusLbl.Text = "Enemigo: " .. active.name .. "  ·  " .. math.floor(active.dist) .. "m"
 
-	-- Dispara solo cuando la mirilla está apuntando al enemigo fijado y dentro de rango
 	if tool and state.autoFireOnTap and active.dist <= weaponRange(tool) then
 		local now = os.clock()
 		if now - lastAutoFire >= 0.08 then
@@ -1120,7 +1176,7 @@ local function updateStrictEnemyHeadAim()
 end
 
 pcall(function() RunService:UnbindFromRenderStep(BIND_NAME) end)
-RunService:BindToRenderStep(BIND_NAME, Enum.RenderPriority.Camera.Value + 1, updateStrictEnemyHeadAim)
+RunService:BindToRenderStep(BIND_NAME, Enum.RenderPriority.Camera.Value + 1, updatePreciseEnemyHeadAim)
 
 --------------------------------------------------------------------
 -- Circulito flotante y arrastre
