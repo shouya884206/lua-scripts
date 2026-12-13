@@ -1,7 +1,7 @@
 -- MenuHabilidades.lua
 -- * Velocidad y Salto
--- * Aim con selector Cabeza / Cuerpo + mayor precisión en armas de un disparo + Antenita ON/OFF
--- * Teletransporte a huevos con regreso a inicio
+-- * Aim con selector Cabeza / Cuerpo + precisión en armas de un disparo + ajustado para DUELS
+-- * Antenita ON/OFF solo a enemigos + Teletransporte a huevos con regreso a inicio
 
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
@@ -23,7 +23,7 @@ end)
 local DEFAULT_SPEED = 16
 local DEFAULT_JUMP = 50
 local AIM_MAX_DISTANCE = 260
-local CROSSHAIR_LOCK_RADIUS = 46
+local CROSSHAIR_LOCK_RADIUS = 58
 local BIND_NAME = "MenuHabilidades_PreciseAim"
 
 local ACCENT    = Color3.fromRGB(0, 200, 255)
@@ -296,7 +296,7 @@ local aimRow = make("Frame", {
 	BackgroundColor3 = ROW_BG,
 }, viewMain)
 corner(aimRow)
-label({ Size = UDim2.new(1, -90, 0, 24), Position = UDim2.fromOffset(10, 4), Text = "🎯 Aim Preciso" }, aimRow)
+label({ Size = UDim2.new(1, -90, 0, 24), Position = UDim2.fromOffset(10, 4), Text = "🎯 Aim Preciso (DUELS)" }, aimRow)
 
 local aimToggle = button({
 	Size = UDim2.fromOffset(64, 24),
@@ -334,7 +334,7 @@ local fireBtn = button({
 local targetStatusLbl = label({
 	Size = UDim2.new(1, -20, 0, 28),
 	Position = UDim2.fromOffset(10, 88),
-	Text = "Modo: Cuerpo  ·  Apunta a un enemigo visible",
+	Text = "Modo: Cuerpo  ·  Apunta a un rival visible",
 	TextSize = 11,
 	TextWrapped = true,
 	TextColor3 = Color3.fromRGB(185, 195, 215),
@@ -345,7 +345,7 @@ local lockedTarget
 local function clearLockedTarget()
 	lockedTarget = nil
 	if state.aimOn then
-		targetStatusLbl.Text = "Modo: " .. state.aimPart .. "  ·  Apunta a un enemigo visible"
+		targetStatusLbl.Text = "Modo: " .. state.aimPart .. "  ·  Apunta a un rival visible"
 	else
 		targetStatusLbl.Text = "Aim desactivado"
 	end
@@ -368,7 +368,7 @@ aimToggle.Activated:Connect(function()
 	state.aimOn = not state.aimOn
 	refreshAim()
 	if state.aimOn then
-		targetStatusLbl.Text = "Modo: " .. state.aimPart .. "  ·  Apunta a un enemigo visible"
+		targetStatusLbl.Text = "Modo: " .. state.aimPart .. "  ·  Apunta a un rival visible"
 	else
 		clearLockedTarget()
 	end
@@ -1068,6 +1068,21 @@ local lastAutoFire = 0
 local rayParams = RaycastParams.new()
 rayParams.FilterType = Enum.RaycastFilterType.Exclude
 
+local function getAimScreenAnchor(cam)
+	if not cam then return Vector2.zero end
+	local center = Vector2.new(cam.ViewportSize.X * 0.5, cam.ViewportSize.Y * 0.5)
+	if not UIS.MouseEnabled and UIS.TouchEnabled then
+		return center
+	end
+	local mousePos = UIS:GetMouseLocation()
+	if mousePos.X > 0 and mousePos.Y > 0 and mousePos.X < cam.ViewportSize.X and mousePos.Y < cam.ViewportSize.Y then
+		if (mousePos - center).Magnitude <= 160 then
+			return mousePos
+		end
+	end
+	return center
+end
+
 local function isTargetVisibleFrom(originPos, targetPos, targetModel, ignoreList)
 	rayParams.FilterDescendantsInstances = ignoreList
 	local dir = targetPos - originPos
@@ -1077,14 +1092,14 @@ end
 
 local function pickVisibleEnemyUnderCrosshair(cam, originPos, listCandidates, ignore)
 	if not cam then return nil end
-	local center = Vector2.new(cam.ViewportSize.X * 0.5, cam.ViewportSize.Y * 0.5)
+	local anchor = getAimScreenAnchor(cam)
 	local bestCand, bestScreenDist
 
 	for _, cand in ipairs(listCandidates) do
 		if cand.dist <= AIM_MAX_DISTANCE and isTargetVisibleFrom(originPos, cand.aimPos, cand.model, ignore) then
 			local scr, onScreen = cam:WorldToViewportPoint(cand.aimPos)
 			if onScreen and scr.Z > 0 then
-				local screenDist = (Vector2.new(scr.X, scr.Y) - center).Magnitude
+				local screenDist = (Vector2.new(scr.X, scr.Y) - anchor).Magnitude
 				if screenDist <= CROSSHAIR_LOCK_RADIUS then
 					if not bestScreenDist or screenDist < bestScreenDist then
 						bestCand, bestScreenDist = cand, screenDist
@@ -1191,7 +1206,6 @@ local function updatePreciseAim()
 
 	local targetPos = active.aimPos
 	local singleShot = isSingleShotWeapon(tool)
-	-- En armas de un disparo o con precisión alta, fijamos directo para que el tiro no se vaya desviado
 	local alpha = (state.strongLock or singleShot) and 1.0 or 0.5
 
 	local desiredRootCF = CFrame.lookAt(root.Position, Vector3.new(targetPos.X, root.Position.Y, targetPos.Z))
