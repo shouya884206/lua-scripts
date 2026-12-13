@@ -1,7 +1,7 @@
 -- MenuHabilidades.lua
--- * Panel más ancho y ordenado: MOVIMIENTOS -> AUTOAPUNTADO (Todo Juego y Duels) -> ROBAR HUEVOS
--- * En Robar Huevos: Buscar huevo, Guardar ubicación y Teletransportarse
--- * Disparo al 1er y 2do tiro sin dejarte quieto si fallas y sin apuntar a compañeros
+-- * Ventana más ancha con 3 casillas superiores en fila: [Movimiento] [Autoapuntado] [Robar Huevo]
+-- * Cada pestaña muestra SOLO su propia interfaz limpia y completa
+-- * Autoapuntado con modos "Todo Juego" y "Duels", nombres visibles, sin apuntar a compañeros ni dejarte quieto
 
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
@@ -18,7 +18,7 @@ pcall(function()
 end)
 
 --------------------------------------------------------------------
--- Configuración y colores
+-- Configuración y paleta
 --------------------------------------------------------------------
 local CFG = {
 	DEFAULT_SPEED = 16,
@@ -46,16 +46,18 @@ local UI = {
 }
 
 local state = {
+	activeTab = "Movimiento", -- "Movimiento" | "Autoapuntado" | "Robar Huevo"
 	speedOn = false, speed = 36,
 	jumpOn  = false, jump  = 140,
 	aimOn   = false,
-	aimMode = "Todo Juego", -- "Todo Juego" o "Duels"
-	aimPart = "Cuerpo",     -- "Cabeza" o "Cuerpo"
+	aimMode = "Todo Juego", -- "Todo Juego" | "Duels"
+	aimPart = "Cuerpo",     -- "Cabeza" | "Cuerpo"
 	antennaOn = false,
 	strongLock = true,
 	shootButtonLocked = true,
 	homeCFrame = nil,
 	selectedEggObj = nil,
+	selectedEggTitle = nil,
 	returnOnEgg = true,
 	watchingEgg = false,
 }
@@ -185,18 +187,8 @@ local function makeLabel(props, parent)
 	return lbl
 end
 
-local function makeSectionTitle(text, parent)
-	return makeLabel({
-		Size = UDim2.new(1, 0, 0, 14),
-		Text = string.upper(text),
-		Font = Enum.Font.GothamBold,
-		TextSize = 10,
-		TextColor3 = UI.ACCENT,
-	}, parent)
-end
-
 --------------------------------------------------------------------
--- Panel más ancho + scroll táctil funcional
+-- Ventana ancha + 3 casillas superiores en fila
 --------------------------------------------------------------------
 local oldGui = playerGui:FindFirstChild("MenuHabilidades")
 if oldGui then oldGui:Destroy() end
@@ -211,9 +203,9 @@ local gui = create("ScreenGui", {
 
 local screenW = gui.AbsoluteSize.X
 local screenH = gui.AbsoluteSize.Y
-local panelW = math.clamp(math.floor(screenW * 0.44), 340, 410)
-local panelH = math.clamp(math.floor(screenH * 0.80), 290, 440)
-local startX = math.clamp(screenW - panelW - 18, 12, math.max(12, screenW - panelW - 12))
+local panelW = math.clamp(math.floor(screenW * 0.56), 390, 480)
+local panelH = math.clamp(math.floor(screenH * 0.78), 270, 410)
+local startX = math.clamp(math.floor((screenW - panelW) * 0.5), 12, math.max(12, screenW - panelW - 12))
 
 local main = create("Frame", {
 	Name = "Menu",
@@ -227,14 +219,14 @@ addStroke(main, UI.ACCENT, 1.8)
 
 local header = create("Frame", {
 	Name = "Header",
-	Size = UDim2.new(1, 0, 0, 38),
+	Size = UDim2.new(1, 0, 0, 36),
 	BackgroundColor3 = UI.CARD_BG,
 	Active = true,
 }, main)
 addCorner(header, UDim.new(0, 14))
 
 makeLabel({
-	Size = UDim2.new(1, -118, 1, 0),
+	Size = UDim2.new(1, -120, 1, 0),
 	Position = UDim2.fromOffset(12, 0),
 	Text = "⚡ Habilidades",
 	Font = Enum.Font.GothamBold,
@@ -242,9 +234,9 @@ makeLabel({
 }, header)
 
 local aimPill = makeLabel({
-	Size = UDim2.fromOffset(68, 20),
+	Size = UDim2.fromOffset(72, 20),
 	AnchorPoint = Vector2.new(1, 0.5),
-	Position = UDim2.new(1, -42, 0.5, 0),
+	Position = UDim2.new(1, -40, 0.5, 0),
 	BackgroundTransparency = 0,
 	BackgroundColor3 = UI.OFF_COLOR,
 	Text = "AIM OFF",
@@ -255,103 +247,120 @@ local aimPill = makeLabel({
 addCorner(aimPill, UDim.new(1, 0))
 
 local minBtn = makeButton({
-	Size = UDim2.fromOffset(28, 28),
+	Size = UDim2.fromOffset(26, 26),
 	AnchorPoint = Vector2.new(1, 0.5),
 	Position = UDim2.new(1, -8, 0.5, 0),
 	Text = "–",
 	TextSize = 18,
 }, header)
 
-local viewMain = create("ScrollingFrame", {
-	Name = "ViewMain",
-	Size = UDim2.new(1, -12, 1, -46),
-	Position = UDim2.fromOffset(6, 42),
+-- Fila superior con las 3 casillas: Movimiento | Autoapuntado | Robar Huevo
+local tabBar = create("Frame", {
+	Name = "TopTabs",
+	Size = UDim2.new(1, -14, 0, 32),
+	Position = UDim2.fromOffset(7, 41),
+	BackgroundColor3 = UI.CARD_BG,
+}, main)
+addCorner(tabBar, UDim.new(0, 9))
+
+local tabMoveBtn = makeButton({
+	Size = UDim2.new(0.31, -3, 1, -6),
+	Position = UDim2.fromOffset(3, 3),
+	Text = "🏃 Movimiento",
+	TextSize = 11,
+}, tabBar)
+
+local tabAimBtn = makeButton({
+	Size = UDim2.new(0.36, -3, 1, -6),
+	Position = UDim2.new(0.31, 1.5, 0, 3),
+	Text = "🎯 Autoapuntado",
+	TextSize = 11,
+}, tabBar)
+
+local tabEggBtn = makeButton({
+	Size = UDim2.new(0.33, -4.5, 1, -6),
+	AnchorPoint = Vector2.new(1, 0),
+	Position = UDim2.new(1, -3, 0, 3),
+	Text = "🥚 Robar Huevo",
+	TextSize = 11,
+}, tabBar)
+
+local contentArea = create("Frame", {
+	Name = "ContentArea",
+	Size = UDim2.new(1, -14, 1, -81),
+	Position = UDim2.fromOffset(7, 77),
+	BackgroundTransparency = 1,
+}, main)
+
+--------------------------------------------------------------------
+-- 1. INTERFAZ EXCLUSIVA DE MOVIMIENTO
+--------------------------------------------------------------------
+local panelMove = create("ScrollingFrame", {
+	Name = "PanelMovimiento",
+	Size = UDim2.fromScale(1, 1),
 	BackgroundTransparency = 1,
 	BorderSizePixel = 0,
 	ScrollingEnabled = true,
-	ScrollBarThickness = 4,
+	ScrollBarThickness = 3,
 	ScrollBarImageColor3 = UI.ACCENT,
-	ElasticBehavior = Enum.ElasticBehavior.Always,
 	CanvasSize = UDim2.new(0, 0, 0, 0),
 	AutomaticCanvasSize = Enum.AutomaticSize.Y,
-}, main)
+	Visible = true,
+}, contentArea)
 
 create("UIListLayout", {
-	Padding = UDim.new(0, 7),
+	Padding = UDim.new(0, 8),
 	SortOrder = Enum.SortOrder.LayoutOrder,
-}, viewMain)
+}, panelMove)
 
-create("UIPadding", {
-	PaddingBottom = UDim.new(0, 12),
-}, viewMain)
-
---------------------------------------------------------------------
--- 1. MOVIMIENTOS (Velocidad de correr + Velocidad de saltar)
---------------------------------------------------------------------
-local moveSection = create("Frame", {
-	Name = "SectionMovimientos",
-	Size = UDim2.new(1, -4, 0, 146),
-	BackgroundColor3 = UI.CARD_BG,
-	LayoutOrder = 1,
-}, viewMain)
-addCorner(moveSection, UDim.new(0, 10))
-addStroke(moveSection, UI.BTN_BG, 1)
-
-local movePad = create("Frame", {
-	Size = UDim2.new(1, -12, 1, -8),
-	Position = UDim2.fromOffset(6, 4),
-	BackgroundTransparency = 1,
-}, moveSection)
-
-makeSectionTitle("Movimientos", movePad)
-
-local function createStatRow(yPos, titleText, valueKey, onKey, step, minVal, maxVal)
+local function createStatCard(order, titleText, valueKey, onKey, step, minVal, maxVal)
 	local row = create("Frame", {
-		Size = UDim2.new(1, 0, 0, 56),
-		Position = UDim2.fromOffset(0, yPos),
-		BackgroundColor3 = UI.PANEL_BG,
-	}, movePad)
-	addCorner(row, UDim.new(0, 8))
+		Size = UDim2.new(1, -4, 0, 74),
+		BackgroundColor3 = UI.CARD_BG,
+		LayoutOrder = order,
+	}, panelMove)
+	addCorner(row, UDim.new(0, 10))
+	addStroke(row, UI.BTN_BG, 1)
 
 	makeLabel({
-		Size = UDim2.new(1, -78, 0, 22),
-		Position = UDim2.fromOffset(8, 2),
+		Size = UDim2.new(1, -90, 0, 24),
+		Position = UDim2.fromOffset(10, 5),
 		Text = titleText,
 		Font = Enum.Font.GothamBold,
-		TextSize = 13,
+		TextSize = 14,
 	}, row)
 
 	local toggle = makeButton({
-		Size = UDim2.fromOffset(58, 20),
+		Size = UDim2.fromOffset(66, 22),
 		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -6, 0, 3),
+		Position = UDim2.new(1, -8, 0, 6),
 		TextSize = 11,
 	}, row)
 
 	local minusBtn = makeButton({
-		Size = UDim2.fromOffset(36, 24),
-		Position = UDim2.fromOffset(8, 27),
+		Size = UDim2.fromOffset(44, 30),
+		Position = UDim2.fromOffset(10, 35),
 		Text = "−",
-		TextSize = 16,
+		TextSize = 18,
 	}, row)
 
 	local box = create("TextBox", {
-		Size = UDim2.new(1, -104, 0, 24),
-		Position = UDim2.fromOffset(49, 27),
-		BackgroundColor3 = UI.BTN_BG,
+		Size = UDim2.new(1, -124, 0, 30),
+		Position = UDim2.fromOffset(62, 35),
+		BackgroundColor3 = UI.PANEL_BG,
 		ClearTextOnFocus = false,
 		Font = Enum.Font.GothamBold,
-		TextSize = 14,
+		TextSize = 15,
 		TextColor3 = UI.ACCENT,
 	}, row)
-	addCorner(box, UDim.new(0, 7))
+	addCorner(box, UDim.new(0, 8))
 
 	local plusBtn = makeButton({
-		Size = UDim2.fromOffset(36, 24),
+		Size = UDim2.fromOffset(44, 30),
 		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -8, 0, 27),
+		Position = UDim2.new(1, -10, 0, 35),
 		Text = "+",
-		TextSize = 16,
+		TextSize = 18,
 	}, row)
 
 	local function refresh()
@@ -380,141 +389,191 @@ local function createStatRow(yPos, titleText, valueKey, onKey, step, minVal, max
 	refresh()
 end
 
-createStatRow(16, "🏃 Velocidad de correr", "speed", "speedOn", 6,  0, 500)
-createStatRow(76, "🦘 Velocidad de saltar", "jump",  "jumpOn",  20, 0, 600)
+createStatCard(1, "🏃 Velocidad de correr", "speed", "speedOn", 6,  0, 500)
+createStatCard(2, "🦘 Velocidad de saltar", "jump",  "jumpOn",  20, 0, 600)
 
 --------------------------------------------------------------------
--- 2. AUTOAPUNTADO (Todo Juego y Duels configurables en el mismo panel)
+-- 2. INTERFAZ EXCLUSIVA DE AUTOAPUNTADO (Todo Juego y Duels)
 --------------------------------------------------------------------
-local aimSection = create("Frame", {
-	Name = "SectionAutoapuntado",
-	Size = UDim2.new(1, -4, 0, 174),
-	BackgroundColor3 = UI.CARD_BG,
-	LayoutOrder = 2,
-}, viewMain)
-addCorner(aimSection, UDim.new(0, 10))
-addStroke(aimSection, UI.BTN_BG, 1)
-
-local aimPad = create("Frame", {
-	Size = UDim2.new(1, -12, 1, -8),
-	Position = UDim2.fromOffset(6, 4),
+local panelAim = create("ScrollingFrame", {
+	Name = "PanelAutoapuntado",
+	Size = UDim2.fromScale(1, 1),
 	BackgroundTransparency = 1,
-}, aimSection)
+	BorderSizePixel = 0,
+	ScrollingEnabled = true,
+	ScrollBarThickness = 3,
+	ScrollBarImageColor3 = UI.ACCENT,
+	CanvasSize = UDim2.new(0, 0, 0, 0),
+	AutomaticCanvasSize = Enum.AutomaticSize.Y,
+	Visible = false,
+}, contentArea)
 
-makeSectionTitle("Autoapuntado", aimPad)
+create("UIListLayout", {
+	Padding = UDim.new(0, 6),
+	SortOrder = Enum.SortOrder.LayoutOrder,
+}, panelAim)
+
+local aimCard = create("Frame", {
+	Size = UDim2.new(1, -4, 0, 178),
+	BackgroundColor3 = UI.CARD_BG,
+	LayoutOrder = 1,
+}, panelAim)
+addCorner(aimCard, UDim.new(0, 10))
+addStroke(aimCard, UI.BTN_BG, 1)
 
 makeLabel({
-	Size = UDim2.new(1, -74, 0, 20),
-	Position = UDim2.fromOffset(2, 15),
+	Size = UDim2.new(1, -90, 0, 22),
+	Position = UDim2.fromOffset(10, 6),
 	Text = "🎯 Botón Disparo",
 	Font = Enum.Font.GothamBold,
 	TextSize = 13,
-}, aimPad)
+}, aimCard)
 
 local aimToggle = makeButton({
-	Size = UDim2.fromOffset(58, 20),
+	Size = UDim2.fromOffset(64, 21),
 	AnchorPoint = Vector2.new(1, 0),
-	Position = UDim2.new(1, 0, 0, 15),
+	Position = UDim2.new(1, -8, 0, 6),
 	TextSize = 11,
-}, aimPad)
+}, aimCard)
 
 local modeAllBtn = makeButton({
-	Size = UDim2.new(0.5, -3, 0, 26),
-	Position = UDim2.fromOffset(0, 40),
+	Size = UDim2.new(0.5, -11, 0, 28),
+	Position = UDim2.fromOffset(8, 33),
 	Text = "🌐 Todo Juego",
 	TextSize = 11,
-}, aimPad)
+}, aimCard)
 
 local modeDuelsBtn = makeButton({
-	Size = UDim2.new(0.5, -3, 0, 26),
+	Size = UDim2.new(0.5, -11, 0, 28),
 	AnchorPoint = Vector2.new(1, 0),
-	Position = UDim2.new(1, 0, 0, 40),
+	Position = UDim2.new(1, -8, 0, 33),
 	Text = "⚔️ Duels",
 	TextSize = 11,
-}, aimPad)
+}, aimCard)
 
 local partBtn = makeButton({
-	Size = UDim2.new(0.5, -3, 0, 25),
-	Position = UDim2.fromOffset(0, 71),
+	Size = UDim2.new(0.5, -11, 0, 27),
+	Position = UDim2.fromOffset(8, 66),
 	TextSize = 11,
-}, aimPad)
+}, aimCard)
 
 local antennaBtn = makeButton({
-	Size = UDim2.new(0.5, -3, 0, 25),
+	Size = UDim2.new(0.5, -11, 0, 27),
 	AnchorPoint = Vector2.new(1, 0),
-	Position = UDim2.new(1, 0, 0, 71),
+	Position = UDim2.new(1, -8, 0, 66),
 	TextSize = 11,
-}, aimPad)
+}, aimCard)
 
 local lockBtn = makeButton({
-	Size = UDim2.new(0.5, -3, 0, 25),
-	Position = UDim2.fromOffset(0, 101),
+	Size = UDim2.new(0.5, -11, 0, 27),
+	Position = UDim2.fromOffset(8, 98),
 	TextSize = 11,
-}, aimPad)
+}, aimCard)
 
 local pinToggleRowBtn = makeButton({
-	Size = UDim2.new(0.5, -3, 0, 25),
+	Size = UDim2.new(0.5, -11, 0, 27),
 	AnchorPoint = Vector2.new(1, 0),
-	Position = UDim2.new(1, 0, 0, 101),
+	Position = UDim2.new(1, -8, 0, 98),
 	TextSize = 11,
-}, aimPad)
+}, aimCard)
 
 local targetStatusLbl = makeLabel({
-	Size = UDim2.new(1, -2, 0, 28),
-	Position = UDim2.fromOffset(2, 132),
-	Text = "Configura Todo Juego o Duels · Muestra nombres",
+	Size = UDim2.new(1, -16, 0, 36),
+	Position = UDim2.fromOffset(10, 132),
+	Text = "Modo: Todo Juego · Nombres activos",
 	TextSize = 11,
 	TextWrapped = true,
 	TextColor3 = UI.TEXT_MUTED,
-}, aimPad)
+}, aimCard)
 
 --------------------------------------------------------------------
--- 3. ROBAR HUEVOS (Buscar huevo, Guardar ubicación, Teletransportarse)
+-- 3. INTERFAZ EXCLUSIVA DE ROBAR HUEVO
 --------------------------------------------------------------------
-local eggSection = create("Frame", {
-	Name = "SectionRobarHuevos",
-	Size = UDim2.new(1, -4, 0, 88),
-	BackgroundColor3 = UI.CARD_BG,
-	LayoutOrder = 3,
-}, viewMain)
-addCorner(eggSection, UDim.new(0, 10))
-addStroke(eggSection, UI.BTN_BG, 1)
-
-local eggPad = create("Frame", {
-	Size = UDim2.new(1, -12, 1, -8),
-	Position = UDim2.fromOffset(6, 4),
+local panelEgg = create("Frame", {
+	Name = "PanelRobarHuevo",
+	Size = UDim2.fromScale(1, 1),
 	BackgroundTransparency = 1,
-}, eggSection)
+	Visible = false,
+}, contentArea)
 
-makeSectionTitle("Robar huevos", eggPad)
+local eggTopCard = create("Frame", {
+	Size = UDim2.new(1, 0, 0, 64),
+	BackgroundColor3 = UI.CARD_BG,
+}, panelEgg)
+addCorner(eggTopCard, UDim.new(0, 10))
+addStroke(eggTopCard, UI.BTN_BG, 1)
 
-local quickSearchEggBtn = makeButton({
-	Size = UDim2.new(0.5, -3, 0, 26),
-	Position = UDim2.fromOffset(0, 17),
+local searchEggBtn = makeButton({
+	Size = UDim2.new(0.34, -6, 0, 26),
+	Position = UDim2.fromOffset(6, 5),
 	Text = "🔍 Buscar huevo",
 	TextSize = 11,
 	BackgroundColor3 = UI.PANEL_BG,
-}, eggPad)
-addStroke(quickSearchEggBtn, UI.ACCENT, 1)
+}, eggTopCard)
+addStroke(searchEggBtn, UI.ACCENT, 1)
 
-local quickSavePosBtn = makeButton({
-	Size = UDim2.new(0.5, -3, 0, 26),
-	AnchorPoint = Vector2.new(1, 0),
-	Position = UDim2.new(1, 0, 0, 17),
+local saveLocBtn = makeButton({
+	Size = UDim2.new(0.36, -6, 0, 26),
+	Position = UDim2.new(0.34, 2, 0, 5),
 	Text = "📍 Guardar ubicación",
-	TextSize = 11,
+	TextSize = 10,
 	BackgroundColor3 = UI.PANEL_BG,
-}, eggPad)
-addStroke(quickSavePosBtn, UI.BTN_BG, 1)
+}, eggTopCard)
+addStroke(saveLocBtn, UI.BTN_BG, 1)
 
-local quickTpEggBtn = makeButton({
-	Size = UDim2.new(1, 0, 0, 26),
-	Position = UDim2.fromOffset(0, 48),
-	Text = "⚡ Teletransportarse (Lista / Huevo)",
+local autoReturnBtn = makeButton({
+	Size = UDim2.new(0.30, -8, 0, 26),
+	AnchorPoint = Vector2.new(1, 0),
+	Position = UDim2.new(1, -6, 0, 5),
+	TextSize = 10,
+}, eggTopCard)
+
+local tpEggActionBtn = makeButton({
+	Size = UDim2.new(1, -12, 0, 24),
+	Position = UDim2.fromOffset(6, 35),
+	Text = "⚡ Teletransportarse",
 	TextSize = 11,
 	BackgroundColor3 = UI.ACCENT,
 	TextColor3 = UI.PANEL_BG,
-}, eggPad)
+}, eggTopCard)
+
+local eggList = create("ScrollingFrame", {
+	Size = UDim2.new(1, 0, 1, -70),
+	Position = UDim2.fromOffset(0, 70),
+	BackgroundTransparency = 1,
+	BorderSizePixel = 0,
+	ScrollingEnabled = true,
+	ScrollBarThickness = 3,
+	ScrollBarImageColor3 = UI.ACCENT,
+	CanvasSize = UDim2.new(0, 0, 0, 0),
+	AutomaticCanvasSize = Enum.AutomaticSize.Y,
+}, panelEgg)
+create("UIListLayout", { Padding = UDim.new(0, 5), SortOrder = Enum.SortOrder.LayoutOrder }, eggList)
+
+--------------------------------------------------------------------
+-- Cambio exclusivo entre las 3 pestañas superiores
+--------------------------------------------------------------------
+local function setActiveTab(tabName)
+	state.activeTab = tabName
+	panelMove.Visible = (tabName == "Movimiento")
+	panelAim.Visible  = (tabName == "Autoapuntado")
+	panelEgg.Visible  = (tabName == "Robar Huevo")
+
+	tabMoveBtn.BackgroundColor3 = (tabName == "Movimiento") and UI.ACCENT or UI.BTN_BG
+	tabMoveBtn.TextColor3     = (tabName == "Movimiento") and UI.PANEL_BG or UI.TEXT_MAIN
+
+	tabAimBtn.BackgroundColor3  = (tabName == "Autoapuntado") and UI.ACCENT or UI.BTN_BG
+	tabAimBtn.TextColor3      = (tabName == "Autoapuntado") and UI.PANEL_BG or UI.TEXT_MAIN
+
+	tabEggBtn.BackgroundColor3  = (tabName == "Robar Huevo") and UI.ACCENT or UI.BTN_BG
+	tabEggBtn.TextColor3      = (tabName == "Robar Huevo") and UI.PANEL_BG or UI.TEXT_MAIN
+end
+
+tabMoveBtn.Activated:Connect(function() setActiveTab("Movimiento") end)
+tabAimBtn.Activated:Connect(function() setActiveTab("Autoapuntado") end)
+tabEggBtn.Activated:Connect(function()
+	setActiveTab("Robar Huevo")
+end)
 
 --------------------------------------------------------------------
 -- Botón flotante "🎯 DISPARAR" + candado 🔒/🔓
@@ -594,10 +653,10 @@ local function refreshAimUI()
 	shootHolder.Visible = state.aimOn
 	refreshPinUI()
 
-	if state.aimOn then
-		targetStatusLbl.Text = state.aimMode .. " · " .. state.aimPart .. " · Toca DISPARAR"
+	if isDuels then
+		targetStatusLbl.Text = "Duels · Prioriza rival directo · Zona: " .. state.aimPart .. " · Muestra nombres"
 	else
-		targetStatusLbl.Text = "Modo: " .. state.aimMode .. " · Activa Aim para disparar"
+		targetStatusLbl.Text = "Todo Juego · Rivales y NPCs · Zona: " .. state.aimPart .. " · Muestra nombres"
 	end
 end
 
@@ -640,81 +699,30 @@ lockBtn.Activated:Connect(function()
 end)
 
 refreshAimUI()
+setActiveTab("Movimiento")
 
 --------------------------------------------------------------------
--- Vista secundaria: Robar Huevos (Buscar huevo, Guardar ubicación, Teletransportarse)
+-- Lógica de Robar Huevo (Buscar huevo, Guardar ubicación, Teletransportarse)
 --------------------------------------------------------------------
-local viewEggs = create("Frame", {
-	Name = "ViewEggs",
-	Size = UDim2.new(1, -12, 1, -46),
-	Position = UDim2.fromOffset(6, 42),
-	BackgroundTransparency = 1,
-	Visible = false,
-}, main)
-
-local backBtn = makeButton({
-	Size = UDim2.fromOffset(76, 26),
-	Position = UDim2.fromOffset(0, 0),
-	Text = "← Volver",
-	TextSize = 11,
-}, viewEggs)
-
-local reloadBtn = makeButton({
-	Size = UDim2.fromOffset(104, 26),
-	AnchorPoint = Vector2.new(1, 0),
-	Position = UDim2.new(1, 0, 0, 0),
-	Text = "🔍 Buscar huevo",
-	TextSize = 11,
-}, viewEggs)
-
-local eggActionsBar = create("Frame", {
-	Size = UDim2.new(1, 0, 0, 30),
-	Position = UDim2.fromOffset(0, 30),
-	BackgroundColor3 = UI.CARD_BG,
-}, viewEggs)
-addCorner(eggActionsBar, UDim.new(0, 8))
-
-local saveHomeBtn = makeButton({
-	Size = UDim2.new(0.42, -4, 1, -4),
-	Position = UDim2.fromOffset(2, 2),
-	Text = "📍 Guardar ubicación",
-	TextSize = 10,
-}, eggActionsBar)
-
-local tpSelectedEggBtn = makeButton({
-	Size = UDim2.new(0.34, -4, 1, -4),
-	Position = UDim2.new(0.42, 2, 0, 2),
-	Text = "⚡ Teletransportar",
-	TextSize = 10,
-	BackgroundColor3 = UI.ACCENT,
-	TextColor3 = UI.PANEL_BG,
-}, eggActionsBar)
-
-local autoReturnBtn = makeButton({
-	Size = UDim2.new(0.24, -4, 1, -4),
-	AnchorPoint = Vector2.new(1, 0),
-	Position = UDim2.new(1, -2, 0, 2),
-	TextSize = 10,
-}, eggActionsBar)
-
 local function refreshHomeUI()
-	saveHomeBtn.BackgroundColor3 = state.homeCFrame and UI.ON_COLOR or UI.BTN_BG
-	saveHomeBtn.TextColor3 = UI.TEXT_MAIN
+	saveLocBtn.BackgroundColor3 = state.homeCFrame and UI.ON_COLOR or UI.PANEL_BG
+	saveLocBtn.TextColor3 = UI.TEXT_MAIN
 	autoReturnBtn.Text = state.returnOnEgg and "Auto↩: ON" or "Auto↩: OFF"
 	autoReturnBtn.BackgroundColor3 = state.returnOnEgg and UI.ON_COLOR or UI.OFF_COLOR
+	if state.selectedEggTitle then
+		tpEggActionBtn.Text = "⚡ Teletransportar · " .. state.selectedEggTitle
+	else
+		tpEggActionBtn.Text = "⚡ Teletransportarse"
+	end
 end
 
-saveHomeBtn.Activated:Connect(function()
-	if saveHomePoint() then refreshHomeUI() end
-end)
-
-quickSavePosBtn.Activated:Connect(function()
+saveLocBtn.Activated:Connect(function()
 	if saveHomePoint() then
 		refreshHomeUI()
-		quickSavePosBtn.Text = "📍 Guardada ✓"
-		task.delay(1.2, function()
-			if quickSavePosBtn and quickSavePosBtn.Parent then
-				quickSavePosBtn.Text = "📍 Guardar ubicación"
+		saveLocBtn.Text = "📍 Guardada ✓"
+		task.delay(1.1, function()
+			if saveLocBtn and saveLocBtn.Parent then
+				saveLocBtn.Text = "📍 Guardar ubicación"
 			end
 		end)
 	end
@@ -726,19 +734,6 @@ autoReturnBtn.Activated:Connect(function()
 	refreshHomeUI()
 end)
 refreshHomeUI()
-
-local eggList = create("ScrollingFrame", {
-	Size = UDim2.new(1, 0, 1, -66),
-	Position = UDim2.fromOffset(0, 64),
-	BackgroundTransparency = 1,
-	BorderSizePixel = 0,
-	ScrollingEnabled = true,
-	ScrollBarThickness = 4,
-	ScrollBarImageColor3 = UI.ACCENT,
-	CanvasSize = UDim2.new(0, 0, 0, 0),
-	AutomaticCanvasSize = Enum.AutomaticSize.Y,
-}, viewEggs)
-create("UIListLayout", { Padding = UDim.new(0, 5), SortOrder = Enum.SortOrder.LayoutOrder }, eggList)
 
 local function getTargetCFrame(obj)
 	if not obj or not obj.Parent then return nil end
@@ -867,11 +862,13 @@ local function beginEggReturnWatch(eggObj)
 	end)
 end
 
-local function teleportToEgg(obj)
+local function teleportToEgg(obj, titleText)
 	local root = rootPart()
 	local cf = getTargetCFrame(obj)
 	if not root or not cf then return false end
 	state.selectedEggObj = obj
+	if titleText then state.selectedEggTitle = titleText end
+	refreshHomeUI()
 	if not state.homeCFrame then
 		state.homeCFrame = root.CFrame
 		refreshHomeUI()
@@ -922,8 +919,10 @@ local function fillEggs()
 	local rawEggs = findEggsInWorkspace()
 	if #rawEggs == 0 then
 		state.selectedEggObj = nil
+		state.selectedEggTitle = nil
+		refreshHomeUI()
 		makeLabel({
-			Size = UDim2.new(1, 0, 0, 50),
+			Size = UDim2.new(1, 0, 0, 46),
 			Text = "No se detectaron huevos en el mapa.",
 			TextWrapped = true,
 			TextXAlignment = Enum.TextXAlignment.Center,
@@ -943,17 +942,19 @@ local function fillEggs()
 	end)
 
 	state.selectedEggObj = entries[1].obj
+	state.selectedEggTitle = entries[1].title
+	refreshHomeUI()
 
 	for i, itemData in ipairs(entries) do
 		local item = makeButton({
-			Size = UDim2.new(1, -4, 0, 44),
+			Size = UDim2.new(1, -4, 0, 42),
 			BackgroundColor3 = UI.CARD_BG,
 			Text = "",
 			LayoutOrder = i,
 		}, eggList)
 		addStroke(item, itemData.color, 1.3)
 		makeLabel({
-			Size = UDim2.new(1, -92, 0, 20),
+			Size = UDim2.new(1, -98, 0, 19),
 			Position = UDim2.fromOffset(8, 3),
 			Text = itemData.title,
 			Font = Enum.Font.GothamBold,
@@ -961,64 +962,44 @@ local function fillEggs()
 			TextTruncate = Enum.TextTruncate.AtEnd,
 		}, item)
 		makeLabel({
-			Size = UDim2.new(1, -92, 0, 16),
-			Position = UDim2.fromOffset(8, 23),
+			Size = UDim2.new(1, -98, 0, 15),
+			Position = UDim2.fromOffset(8, 22),
 			Text = itemData.sub,
 			TextSize = 11,
 			TextColor3 = UI.TEXT_MUTED,
 			TextTruncate = Enum.TextTruncate.AtEnd,
 		}, item)
 
-		local tpBadge = makeButton({
-			Size = UDim2.fromOffset(76, 26),
+		local tpBtn = makeButton({
+			Size = UDim2.fromOffset(84, 26),
 			AnchorPoint = Vector2.new(1, 0.5),
-			Position = UDim2.new(1, -8, 0.5, 0),
-			Text = "⚡ Ir",
-			TextSize = 11,
+			Position = UDim2.new(1, -7, 0.5, 0),
+			Text = "⚡ Teletransp.",
+			TextSize = 10,
 			BackgroundColor3 = UI.ACCENT,
 			TextColor3 = UI.PANEL_BG,
 		}, item)
 
 		item.Activated:Connect(function()
-			state.selectedEggObj = itemData.obj
-			teleportToEgg(itemData.obj)
+			teleportToEgg(itemData.obj, itemData.title)
 		end)
-		tpBadge.Activated:Connect(function()
-			state.selectedEggObj = itemData.obj
-			teleportToEgg(itemData.obj)
+		tpBtn.Activated:Connect(function()
+			teleportToEgg(itemData.obj, itemData.title)
 		end)
 	end
 end
 
-local function openEggsView()
-	viewMain.Visible = false
-	viewEggs.Visible = true
-	refreshHomeUI()
-	fillEggs()
-end
+searchEggBtn.Activated:Connect(fillEggs)
 
-quickSearchEggBtn.Activated:Connect(openEggsView)
-reloadBtn.Activated:Connect(fillEggs)
-
-tpSelectedEggBtn.Activated:Connect(function()
+tpEggActionBtn.Activated:Connect(function()
 	if getTargetCFrame(state.selectedEggObj) then
-		teleportToEgg(state.selectedEggObj)
+		teleportToEgg(state.selectedEggObj, state.selectedEggTitle)
 	else
-		openEggsView()
+		fillEggs()
+		if getTargetCFrame(state.selectedEggObj) then
+			teleportToEgg(state.selectedEggObj, state.selectedEggTitle)
+		end
 	end
-end)
-
-quickTpEggBtn.Activated:Connect(function()
-	if getTargetCFrame(state.selectedEggObj) then
-		teleportToEgg(state.selectedEggObj)
-	else
-		openEggsView()
-	end
-end)
-
-backBtn.Activated:Connect(function()
-	viewEggs.Visible = false
-	viewMain.Visible = true
 end)
 
 --------------------------------------------------------------------
