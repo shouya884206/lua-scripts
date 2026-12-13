@@ -1,7 +1,6 @@
 -- MenuHabilidades.lua
 -- * Velocidad y Salto
--- * Aim controlado a la cabeza de enemigos + Antenita ON/OFF
--- * Skin de cualquier usuario de Roblox (por nombre o UserId) + Observar jugador
+-- * Aim con selector Cabeza / Cuerpo + mayor precisión en armas de un disparo + Antenita ON/OFF
 -- * Teletransporte a huevos con regreso a inicio
 
 local Players = game:GetService("Players")
@@ -23,9 +22,9 @@ end)
 --------------------------------------------------------------------
 local DEFAULT_SPEED = 16
 local DEFAULT_JUMP = 50
-local AIM_MAX_DISTANCE = 220
-local CROSSHAIR_LOCK_RADIUS = 42
-local BIND_NAME = "MenuHabilidades_PreciseEnemyHeadAim"
+local AIM_MAX_DISTANCE = 260
+local CROSSHAIR_LOCK_RADIUS = 46
+local BIND_NAME = "MenuHabilidades_PreciseAim"
 
 local ACCENT    = Color3.fromRGB(0, 200, 255)
 local BG        = Color3.fromRGB(22, 22, 32)
@@ -41,10 +40,10 @@ local state = {
 	speedOn = false, speed = 36,
 	jumpOn  = false, jump  = 140,
 	aimOn   = false,
+	aimPart = "Cuerpo", -- "Cabeza" o "Cuerpo"
 	antennaOn = false,
 	strongLock = true,
 	autoFireOnTap = true,
-	spectating = false,
 	homeCFrame = nil,
 	returnOnEgg = true,
 	watchingEgg = false,
@@ -174,7 +173,7 @@ local gui = make("ScreenGui", {
 	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 }, playerGui)
 
-local MAIN_W, MAIN_H = 264, 452
+local MAIN_W, MAIN_H = 264, 404
 
 local main = make("Frame", {
 	Name = "Menu",
@@ -226,30 +225,30 @@ local viewEggs = make("Frame", {
 --------------------------------------------------------------------
 local function makeValueRow(y, labelText, valueKey, onKey, step, minV, maxV)
 	local row = make("Frame", {
-		Size = UDim2.new(1, -20, 0, 70),
+		Size = UDim2.new(1, -20, 0, 72),
 		Position = UDim2.fromOffset(10, y),
 		BackgroundColor3 = ROW_BG,
 	}, viewMain)
 	corner(row)
 
-	label({ Size = UDim2.new(1, -90, 0, 26), Position = UDim2.fromOffset(10, 4), Text = labelText }, row)
+	label({ Size = UDim2.new(1, -90, 0, 28), Position = UDim2.fromOffset(10, 4), Text = labelText }, row)
 
 	local toggle = button({
 		Size = UDim2.fromOffset(64, 24),
 		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -8, 0, 5),
+		Position = UDim2.new(1, -8, 0, 6),
 		TextSize = 13,
 	}, row)
 
-	local minus = button({ Size = UDim2.fromOffset(40, 28), Position = UDim2.fromOffset(10, 35), Text = "−", TextSize = 20 }, row)
+	local minus = button({ Size = UDim2.fromOffset(40, 28), Position = UDim2.fromOffset(10, 36), Text = "−", TextSize = 20 }, row)
 
 	local box = make("TextBox", {
 		Size = UDim2.new(1, -120, 0, 28),
-		Position = UDim2.fromOffset(56, 35),
+		Position = UDim2.fromOffset(56, 36),
 		BackgroundColor3 = BTN_BG,
 		ClearTextOnFocus = false,
 		Font = Enum.Font.GothamBold,
-		TextSize = 15,
+		TextSize = 16,
 		TextColor3 = ACCENT,
 	}, row)
 	corner(box, UDim.new(0, 8))
@@ -257,7 +256,7 @@ local function makeValueRow(y, labelText, valueKey, onKey, step, minV, maxV)
 	local plus = button({
 		Size = UDim2.fromOffset(40, 28),
 		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -10, 0, 35),
+		Position = UDim2.new(1, -10, 0, 36),
 		Text = "+",
 		TextSize = 20,
 	}, row)
@@ -287,51 +286,58 @@ local function makeValueRow(y, labelText, valueKey, onKey, step, minV, maxV)
 	refresh()
 end
 
-makeValueRow(4,  "🏃 Velocidad", "speed", "speedOn", 6,  0, 500)
-makeValueRow(78, "🦘 Salto",     "jump",  "jumpOn",  20, 0, 600)
+makeValueRow(6,  "🏃 Velocidad", "speed", "speedOn", 6,  0, 500)
+makeValueRow(84, "🦘 Salto",     "jump",  "jumpOn",  20, 0, 600)
 
--- Fila: apuntado moderado a cabeza de enemigos + antenita solo a enemigos
+-- Fila: Aim Cabeza / Cuerpo + precisión + antenita
 local aimRow = make("Frame", {
-	Size = UDim2.new(1, -20, 0, 98),
-	Position = UDim2.fromOffset(10, 152),
+	Size = UDim2.new(1, -20, 0, 126),
+	Position = UDim2.fromOffset(10, 162),
 	BackgroundColor3 = ROW_BG,
 }, viewMain)
 corner(aimRow)
-label({ Size = UDim2.new(1, -90, 0, 24), Position = UDim2.fromOffset(10, 3), Text = "🎯 Aim Preciso Cabeza" }, aimRow)
+label({ Size = UDim2.new(1, -90, 0, 24), Position = UDim2.fromOffset(10, 4), Text = "🎯 Aim Preciso" }, aimRow)
 
 local aimToggle = button({
-	Size = UDim2.fromOffset(64, 22),
+	Size = UDim2.fromOffset(64, 24),
 	AnchorPoint = Vector2.new(1, 0),
-	Position = UDim2.new(1, -8, 0, 4),
+	Position = UDim2.new(1, -8, 0, 5),
 	TextSize = 13,
 }, aimRow)
 
+local partBtn = button({
+	Size = UDim2.new(0.5, -12, 0, 24),
+	Position = UDim2.fromOffset(10, 30),
+	TextSize = 11,
+}, aimRow)
+
 local antennaBtn = button({
-	Size = UDim2.new(0.5, -12, 0, 22),
-	Position = UDim2.fromOffset(10, 28),
+	Size = UDim2.new(0.5, -12, 0, 24),
+	AnchorPoint = Vector2.new(1, 0),
+	Position = UDim2.new(1, -10, 0, 30),
 	TextSize = 11,
 }, aimRow)
 
 local lockBtn = button({
-	Size = UDim2.new(0.5, -12, 0, 22),
-	AnchorPoint = Vector2.new(1, 0),
-	Position = UDim2.new(1, -10, 0, 28),
+	Size = UDim2.new(0.5, -12, 0, 24),
+	Position = UDim2.fromOffset(10, 58),
 	TextSize = 11,
 }, aimRow)
 
 local fireBtn = button({
-	Size = UDim2.new(1, -20, 0, 22),
-	Position = UDim2.fromOffset(10, 53),
+	Size = UDim2.new(0.5, -12, 0, 24),
+	AnchorPoint = Vector2.new(1, 0),
+	Position = UDim2.new(1, -10, 0, 58),
 	TextSize = 11,
 }, aimRow)
 
 local targetStatusLbl = label({
-	Size = UDim2.new(1, -20, 0, 16),
-	Position = UDim2.fromOffset(10, 78),
-	Text = "Apunta con la cosita redonda a un enemigo visible",
+	Size = UDim2.new(1, -20, 0, 28),
+	Position = UDim2.fromOffset(10, 88),
+	Text = "Modo: Cuerpo  ·  Apunta a un enemigo visible",
 	TextSize = 11,
+	TextWrapped = true,
 	TextColor3 = Color3.fromRGB(185, 195, 215),
-	TextTruncate = Enum.TextTruncate.AtEnd,
 }, aimRow)
 
 local lockedTarget
@@ -339,7 +345,7 @@ local lockedTarget
 local function clearLockedTarget()
 	lockedTarget = nil
 	if state.aimOn then
-		targetStatusLbl.Text = "Apunta con la cosita redonda a un enemigo visible"
+		targetStatusLbl.Text = "Modo: " .. state.aimPart .. "  ·  Apunta a un enemigo visible"
 	else
 		targetStatusLbl.Text = "Aim desactivado"
 	end
@@ -348,9 +354,12 @@ end
 local function refreshAim()
 	aimToggle.Text = state.aimOn and "ON" or "OFF"
 	aimToggle.BackgroundColor3 = state.aimOn and ON_COLOR or OFF_COLOR
+	partBtn.Text = state.aimPart == "Cabeza" and "🎯 Zona: Cabeza" or "🛡️ Zona: Cuerpo"
+	partBtn.BackgroundColor3 = state.aimPart == "Cabeza" and BTN_BG or ACCENT
+	partBtn.TextColor3 = state.aimPart == "Cabeza" and WHITE or BG
 	antennaBtn.Text = state.antennaOn and "📡 Antenita: ON" or "📡 Antenita: OFF"
 	antennaBtn.BackgroundColor3 = state.antennaOn and ON_COLOR or BTN_BG
-	lockBtn.Text = state.strongLock and "Pegado: Fuerte" or "Pegado: Suave"
+	lockBtn.Text = state.strongLock and "Precisión: Alta" or "Precisión: Suave"
 	fireBtn.Text = state.autoFireOnTap and "AutoDisparo: ON" or "AutoDisparo: OFF"
 	fireBtn.BackgroundColor3 = state.autoFireOnTap and ON_COLOR or BTN_BG
 end
@@ -359,185 +368,42 @@ aimToggle.Activated:Connect(function()
 	state.aimOn = not state.aimOn
 	refreshAim()
 	if state.aimOn then
-		targetStatusLbl.Text = "Apunta con la cosita redonda a un enemigo visible"
+		targetStatusLbl.Text = "Modo: " .. state.aimPart .. "  ·  Apunta a un enemigo visible"
 	else
 		clearLockedTarget()
 	end
 end)
+
+partBtn.Activated:Connect(function()
+	state.aimPart = (state.aimPart == "Cuerpo") and "Cabeza" or "Cuerpo"
+	lockedTarget = nil
+	refreshAim()
+	if state.aimOn then
+		targetStatusLbl.Text = "Cambiado a " .. state.aimPart
+	end
+end)
+
 antennaBtn.Activated:Connect(function()
 	state.antennaOn = not state.antennaOn
 	refreshAim()
 end)
+
 lockBtn.Activated:Connect(function()
 	state.strongLock = not state.strongLock
 	refreshAim()
 end)
+
 fireBtn.Activated:Connect(function()
 	state.autoFireOnTap = not state.autoFireOnTap
 	refreshAim()
 end)
+
 refreshAim()
-
---------------------------------------------------------------------
--- Fila: Skin por usuario + Observar jugador
---------------------------------------------------------------------
-local socialRow = make("Frame", {
-	Size = UDim2.new(1, -20, 0, 96),
-	Position = UDim2.fromOffset(10, 254),
-	BackgroundColor3 = ROW_BG,
-}, viewMain)
-corner(socialRow)
-
-label({
-	Size = UDim2.new(1, -20, 0, 20),
-	Position = UDim2.fromOffset(10, 3),
-	Text = "🎭 Skin de usuario y Vista",
-	TextSize = 13,
-	Font = Enum.Font.GothamBold,
-}, socialRow)
-
-local skinInput = make("TextBox", {
-	Size = UDim2.new(0.62, -12, 0, 26),
-	Position = UDim2.fromOffset(10, 25),
-	BackgroundColor3 = BTN_BG,
-	PlaceholderText = "Usuario o UserId",
-	PlaceholderColor3 = Color3.fromRGB(150, 155, 175),
-	ClearTextOnFocus = false,
-	Font = Enum.Font.GothamMedium,
-	TextSize = 12,
-	TextColor3 = WHITE,
-}, socialRow)
-corner(skinInput, UDim.new(0, 7))
-
-local applySkinBtn = button({
-	Size = UDim2.new(0.38, -12, 0, 26),
-	AnchorPoint = Vector2.new(1, 0),
-	Position = UDim2.new(1, -10, 0, 25),
-	Text = "Aplicar",
-	TextSize = 12,
-}, socialRow)
-
-local specCycleBtn = button({
-	Size = UDim2.new(0.62, -12, 0, 24),
-	Position = UDim2.fromOffset(10, 56),
-	Text = "👁️ Observar: OFF",
-	TextSize = 11,
-}, socialRow)
-
-local specResetBtn = button({
-	Size = UDim2.new(0.38, -12, 0, 24),
-	AnchorPoint = Vector2.new(1, 0),
-	Position = UDim2.new(1, -10, 0, 56),
-	Text = "Mi vista",
-	TextSize = 11,
-}, socialRow)
-
-local socialStatus = label({
-	Size = UDim2.new(1, -20, 0, 14),
-	Position = UDim2.fromOffset(10, 81),
-	Text = "Escribe un usuario o UserId para probar skin",
-	TextSize = 10,
-	TextColor3 = Color3.fromRGB(180, 190, 210),
-	TextTruncate = Enum.TextTruncate.AtEnd,
-}, socialRow)
-
-local function applyUserSkin(queryText)
-	local hum = humanoid or (player.Character and player.Character:FindFirstChildOfClass("Humanoid"))
-	if not hum then
-		socialStatus.Text = "Espera a tener personaje activo"
-		return
-	end
-	local trimmed = string.gsub(tostring(queryText or ""), "^%s*(.-)%s*$", "%1")
-	if trimmed == "" then
-		socialStatus.Text = "Escribe un nombre o UserId"
-		return
-	end
-
-	socialStatus.Text = "Cargando skin..."
-	task.spawn(function()
-		local userId = tonumber(trimmed)
-		if not userId then
-			local okId, resId = pcall(function()
-				return Players:GetUserIdFromNameAsync(trimmed)
-			end)
-			if okId and resId then
-				userId = resId
-			end
-		end
-
-		if not userId then
-			socialStatus.Text = "Usuario no encontrado"
-			return
-		end
-
-		local okDesc, desc = pcall(function()
-			return Players:GetHumanoidDescriptionFromUserId(userId)
-		end)
-		if not okDesc or not desc then
-			socialStatus.Text = "No se pudo obtener el avatar"
-			return
-		end
-
-		local okApply = pcall(function()
-			hum:ApplyDescription(desc)
-		end)
-		if okApply then
-			socialStatus.Text = "Skin aplicada (" .. tostring(userId) .. ")"
-		else
-			socialStatus.Text = "El juego bloqueó el cambio de skin"
-		end
-	end)
-end
-
-applySkinBtn.Activated:Connect(function()
-	applyUserSkin(skinInput.Text)
-end)
-
-local specIndex = 0
-local function resetCameraToSelf()
-	state.spectating = false
-	specCycleBtn.Text = "👁️ Observar: OFF"
-	specCycleBtn.BackgroundColor3 = BTN_BG
-	local cam = workspace.CurrentCamera
-	local hum = humanoid or (player.Character and player.Character:FindFirstChildOfClass("Humanoid"))
-	if cam and hum then
-		cam.CameraType = Enum.CameraType.Custom
-		cam.CameraSubject = hum
-	end
-	socialStatus.Text = "Vista devuelta a tu personaje"
-end
-
-specCycleBtn.Activated:Connect(function()
-	local others = {}
-	for _, p in ipairs(Players:GetPlayers()) do
-		if p ~= player and p.Character and p.Character:FindFirstChildOfClass("Humanoid") then
-			table.insert(others, p)
-		end
-	end
-	if #others == 0 then
-		socialStatus.Text = "No hay otros jugadores disponibles"
-		return
-	end
-	specIndex = (specIndex % #others) + 1
-	local targetPlr = others[specIndex]
-	local targetHum = targetPlr.Character:FindFirstChildOfClass("Humanoid")
-	local cam = workspace.CurrentCamera
-	if cam and targetHum then
-		state.spectating = true
-		cam.CameraType = Enum.CameraType.Custom
-		cam.CameraSubject = targetHum
-		specCycleBtn.Text = "👁️ " .. targetPlr.DisplayName
-		specCycleBtn.BackgroundColor3 = ON_COLOR
-		socialStatus.Text = "Observando a " .. targetPlr.Name
-	end
-end)
-
-specResetBtn.Activated:Connect(resetCameraToSelf)
 
 -- Fila: abrir lista de huevos
 local eggsBtn = button({
-	Size = UDim2.new(1, -20, 0, 38),
-	Position = UDim2.fromOffset(10, 356),
+	Size = UDim2.new(1, -20, 0, 40),
+	Position = UDim2.fromOffset(10, 296),
 	Text = "🥚 Teletransporte a huevos",
 	BackgroundColor3 = ROW_BG,
 }, viewMain)
@@ -968,7 +834,26 @@ local function isAllyInstance(inst)
 	return false
 end
 
-local function enemyHeadCandidates(rootPos)
+local function getAimPointForModel(model)
+	if not model then return nil, nil end
+	if state.aimPart == "Cabeza" then
+		local head = model:FindFirstChild("Head")
+		if head and head:IsA("BasePart") then
+			return head, head.Position
+		end
+	end
+	local torso = model:FindFirstChild("UpperTorso") or model:FindFirstChild("Torso") or model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
+	if torso and torso:IsA("BasePart") then
+		return torso, torso.Position + Vector3.new(0, 0.25, 0)
+	end
+	local head = model:FindFirstChild("Head")
+	if head and head:IsA("BasePart") then
+		return head, head.Position
+	end
+	return nil, nil
+end
+
+local function enemyCandidates(rootPos)
 	local out = {}
 	local ignore = { player.Character }
 	local seenModels = {}
@@ -978,17 +863,18 @@ local function enemyHeadCandidates(rootPos)
 			local c = p.Character
 			local r = c and (c:FindFirstChild("HumanoidRootPart") or c.PrimaryPart)
 			local h = c and c:FindFirstChildOfClass("Humanoid")
-			local head = c and c:FindFirstChild("Head")
-			if r and h and h.Health > 0 and head and head:IsA("BasePart") and not isAllyInstance(c) then
+			local part, pos = getAimPointForModel(c)
+			if r and h and h.Health > 0 and part and pos and not isAllyInstance(c) then
 				seenModels[c] = true
 				table.insert(ignore, c)
 				table.insert(out, {
 					model = c,
 					root = r,
-					head = head,
+					aimPart = part,
+					aimPos = pos,
 					name = p.DisplayName,
 					player = p,
-					dist = (head.Position - rootPos).Magnitude,
+					dist = (pos - rootPos).Magnitude,
 				})
 			end
 		end
@@ -1001,17 +887,18 @@ local function enemyHeadCandidates(rootPos)
 				if not seenModels[m] and m:IsA("Model") and not isAllyInstance(m) then
 					local r = m:FindFirstChild("HumanoidRootPart") or m.PrimaryPart
 					local h = m:FindFirstChildOfClass("Humanoid")
-					local head = m:FindFirstChild("Head")
-					if r and (not h or h.Health > 0) and head and head:IsA("BasePart") then
+					local part, pos = getAimPointForModel(m)
+					if r and (not h or h.Health > 0) and part and pos then
 						seenModels[m] = true
 						table.insert(ignore, m)
 						table.insert(out, {
 							model = m,
 							root = r,
-							head = head,
+							aimPart = part,
+							aimPos = pos,
 							name = m.Name,
 							player = nil,
-							dist = (head.Position - rootPos).Magnitude,
+							dist = (pos - rootPos).Magnitude,
 						})
 					end
 				end
@@ -1023,7 +910,7 @@ local function enemyHeadCandidates(rootPos)
 end
 
 local function isEnemyCandidateStillValid(cand)
-	if not cand or not cand.model or not cand.model.Parent or not cand.head or not cand.head.Parent then
+	if not cand or not cand.model or not cand.model.Parent then
 		return false
 	end
 	if cand.player and isSameTeamPlayer(cand.player) then
@@ -1036,12 +923,18 @@ local function isEnemyCandidateStillValid(cand)
 	if h and h.Health <= 0 then
 		return false
 	end
+	local part, pos = getAimPointForModel(cand.model)
+	if not part or not pos then
+		return false
+	end
 	local r = rootPart()
 	if not r then return false end
-	local d = (cand.head.Position - r.Position).Magnitude
+	local d = (pos - r.Position).Magnitude
 	if d > AIM_MAX_DISTANCE * 1.1 then
 		return false
 	end
+	cand.aimPart = part
+	cand.aimPos = pos
 	cand.dist = d
 	return true
 end
@@ -1092,7 +985,7 @@ local function hideAllTracers()
 	end
 end
 
-local function updateAntennas(cam, enemyList, activeHead)
+local function updateAntennas(cam, enemyList, activePart)
 	if not state.antennaOn or not cam then
 		hideAllTracers()
 		return
@@ -1109,7 +1002,7 @@ local function updateAntennas(cam, enemyList, activeHead)
 			entry.line.Visible = false
 			entry.tag.Visible = false
 		else
-			local scr, onScreen = cam:WorldToViewportPoint(obj.head.Position)
+			local scr, onScreen = cam:WorldToViewportPoint(obj.aimPos)
 			if not onScreen or scr.Z <= 0 then
 				entry.line.Visible = false
 				entry.tag.Visible = false
@@ -1121,7 +1014,7 @@ local function updateAntennas(cam, enemyList, activeHead)
 					entry.line.Visible = false
 					entry.tag.Visible = false
 				else
-					local isLocked = (activeHead == obj.head)
+					local isLocked = (activePart == obj.aimPart)
 					local col = isLocked and LOCK_RED or ANTENNA_C
 					entry.line.Visible = true
 					entry.line.BackgroundColor3 = col
@@ -1140,7 +1033,7 @@ local function updateAntennas(cam, enemyList, activeHead)
 end
 
 --------------------------------------------------------------------
--- Cosita redonda / mirilla y fijado moderado solo a cabeza de enemigo
+-- Cosita redonda / mirilla y fijado preciso (Cabeza / Cuerpo)
 --------------------------------------------------------------------
 local reticle = make("Frame", {
 	Size = UDim2.fromOffset(12, 12),
@@ -1171,16 +1064,15 @@ local reticleText = label({
 	TextStrokeTransparency = 0.25,
 }, reticle)
 
-local isEngaging = false
 local lastAutoFire = 0
 local rayParams = RaycastParams.new()
 rayParams.FilterType = Enum.RaycastFilterType.Exclude
 
-local function isHeadVisibleFrom(originPos, headPart, ignoreList)
+local function isTargetVisibleFrom(originPos, targetPos, targetModel, ignoreList)
 	rayParams.FilterDescendantsInstances = ignoreList
-	local dir = headPart.Position - originPos
+	local dir = targetPos - originPos
 	local res = workspace:Raycast(originPos, dir, rayParams)
-	return res == nil or res.Instance:IsDescendantOf(headPart.Parent)
+	return res == nil or (targetModel and res.Instance:IsDescendantOf(targetModel))
 end
 
 local function pickVisibleEnemyUnderCrosshair(cam, originPos, listCandidates, ignore)
@@ -1189,8 +1081,8 @@ local function pickVisibleEnemyUnderCrosshair(cam, originPos, listCandidates, ig
 	local bestCand, bestScreenDist
 
 	for _, cand in ipairs(listCandidates) do
-		if cand.dist <= AIM_MAX_DISTANCE and isHeadVisibleFrom(originPos, cand.head, ignore) then
-			local scr, onScreen = cam:WorldToViewportPoint(cand.head.Position)
+		if cand.dist <= AIM_MAX_DISTANCE and isTargetVisibleFrom(originPos, cand.aimPos, cand.model, ignore) then
+			local scr, onScreen = cam:WorldToViewportPoint(cand.aimPos)
 			if onScreen and scr.Z > 0 then
 				local screenDist = (Vector2.new(scr.X, scr.Y) - center).Magnitude
 				if screenDist <= CROSSHAIR_LOCK_RADIUS then
@@ -1205,21 +1097,6 @@ local function pickVisibleEnemyUnderCrosshair(cam, originPos, listCandidates, ig
 	return bestCand
 end
 
-UIS.InputBegan:Connect(function(input, processed)
-	if processed then return end
-	local t = input.UserInputType
-	if t == Enum.UserInputType.MouseButton1 or t == Enum.UserInputType.Touch then
-		isEngaging = true
-	end
-end)
-
-UIS.InputEnded:Connect(function(input)
-	local t = input.UserInputType
-	if t == Enum.UserInputType.MouseButton1 or t == Enum.UserInputType.Touch then
-		isEngaging = false
-	end
-end)
-
 local function equippedWeapon()
 	local c = player.Character
 	if not c then return nil end
@@ -1229,6 +1106,19 @@ local function equippedWeapon()
 		end
 	end
 	return nil
+end
+
+local function isSingleShotWeapon(tool)
+	if not tool then return false end
+	local n = string.lower(tool.Name)
+	return string.find(n, "sniper") ~= nil
+		or string.find(n, "franco") ~= nil
+		or string.find(n, "awp") ~= nil
+		or string.find(n, "rifle") ~= nil
+		or string.find(n, "shotgun") ~= nil
+		or string.find(n, "escopeta") ~= nil
+		or string.find(n, "pistol") ~= nil
+		or string.find(n, "pistola") ~= nil
 end
 
 local function weaponRange(tool)
@@ -1247,7 +1137,7 @@ local function releaseAim()
 	autoRotateOff = false
 end
 
-local function updatePreciseEnemyHeadAim()
+local function updatePreciseAim()
 	local c = player.Character
 	local tool = equippedWeapon()
 	local root = rootPart()
@@ -1258,7 +1148,7 @@ local function updatePreciseEnemyHeadAim()
 		return
 	end
 
-	local listCandidates, ignore = enemyHeadCandidates(root.Position)
+	local listCandidates, ignore = enemyCandidates(root.Position)
 
 	if not state.aimOn then
 		releaseAim()
@@ -1276,19 +1166,18 @@ local function updatePreciseEnemyHeadAim()
 		local aimedEnemy = pickVisibleEnemyUnderCrosshair(cam, originPos, listCandidates, ignore)
 		if aimedEnemy then
 			lockedTarget = aimedEnemy
-			targetStatusLbl.Text = "Enemigo: " .. aimedEnemy.name .. " (Cabeza)"
 		end
 	end
 
 	local active = (lockedTarget and isEnemyCandidateStillValid(lockedTarget)) and lockedTarget or nil
-	updateAntennas(cam, listCandidates, active and active.head or nil)
+	updateAntennas(cam, listCandidates, active and active.aimPart or nil)
 
 	if not active then
 		releaseAim()
 		return
 	end
 
-	local visible = isHeadVisibleFrom(originPos, active.head, ignore)
+	local visible = isTargetVisibleFrom(originPos, active.aimPos, active.model, ignore)
 	if not visible then
 		clearLockedTarget()
 		releaseAim()
@@ -1300,13 +1189,16 @@ local function updatePreciseEnemyHeadAim()
 		autoRotateOff = true
 	end
 
-	local headPos = active.head.Position
-	local alpha = state.strongLock and 1.0 or 0.45
-	local desiredRootCF = CFrame.lookAt(root.Position, Vector3.new(headPos.X, root.Position.Y, headPos.Z))
+	local targetPos = active.aimPos
+	local singleShot = isSingleShotWeapon(tool)
+	-- En armas de un disparo o con precisión alta, fijamos directo para que el tiro no se vaya desviado
+	local alpha = (state.strongLock or singleShot) and 1.0 or 0.5
+
+	local desiredRootCF = CFrame.lookAt(root.Position, Vector3.new(targetPos.X, root.Position.Y, targetPos.Z))
 	root.CFrame = alpha >= 1 and desiredRootCF or root.CFrame:Lerp(desiredRootCF, alpha)
 
 	if cam then
-		local desiredCamCF = CFrame.lookAt(cam.CFrame.Position, headPos)
+		local desiredCamCF = CFrame.lookAt(cam.CFrame.Position, targetPos)
 		cam.CFrame = alpha >= 1 and desiredCamCF or cam.CFrame:Lerp(desiredCamCF, alpha)
 
 		reticle.Visible = true
@@ -1316,14 +1208,15 @@ local function updatePreciseEnemyHeadAim()
 		reticleStroke.Color = col
 		dot.BackgroundColor3 = col
 		reticleText.TextColor3 = col
-		reticleText.Text = "🎯 " .. active.name .. "  " .. math.floor(active.dist) .. "m"
+		reticleText.Text = "🎯 " .. active.name .. " (" .. state.aimPart .. ") " .. math.floor(active.dist) .. "m"
 	end
 
-	targetStatusLbl.Text = "Enemigo: " .. active.name .. "  ·  " .. math.floor(active.dist) .. "m"
+	targetStatusLbl.Text = active.name .. " · " .. state.aimPart .. " · " .. math.floor(active.dist) .. "m"
 
 	if tool and state.autoFireOnTap and active.dist <= weaponRange(tool) then
 		local now = os.clock()
-		if now - lastAutoFire >= 0.08 then
+		local fireInterval = singleShot and 0.24 or 0.10
+		if now - lastAutoFire >= fireInterval then
 			lastAutoFire = now
 			pcall(function()
 				tool:Activate()
@@ -1333,7 +1226,7 @@ local function updatePreciseEnemyHeadAim()
 end
 
 pcall(function() RunService:UnbindFromRenderStep(BIND_NAME) end)
-RunService:BindToRenderStep(BIND_NAME, Enum.RenderPriority.Camera.Value + 1, updatePreciseEnemyHeadAim)
+RunService:BindToRenderStep(BIND_NAME, Enum.RenderPriority.Camera.Value + 1, updatePreciseAim)
 
 --------------------------------------------------------------------
 -- Circulito flotante y arrastre
