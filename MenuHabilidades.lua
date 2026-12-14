@@ -1,4 +1,4 @@
--- MenuHabilidades.lua (Completo: Arrastre fluido + Minimizar instantáneo + Cuerpo Visible + Rayitas 2D)
+-- MenuHabilidades.lua (Completo: Antenita Rápida + Cuadrito 2D + Contraseña 24h + Cuerpo Visible)
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
@@ -21,7 +21,8 @@ local CFG = {
 	DEFAULT_JUMP = 50,
 	AIM_MAX_DISTANCE_ALL = 350,
 	AIM_MAX_DISTANCE_DUELS = 380,
-	ANTENNA_MAX_DISTANCE = 240,
+	ANTENNA_MAX_DISTANCE = 260,
+	ANTENNA_VEL_LEAD = 0.085, -- Pequeño adelanto en movimientos rápidos o saltos altos
 	AIM_CAPTURE_RADIUS_PX = 280,
 	AIM_SMOOTH_MIN = 0.45,
 	AIM_SMOOTH_MAX = 0.98,
@@ -30,20 +31,25 @@ local CFG = {
 	REQUIRE_VISIBLE_FOR_AIM = true,
 	BIND_RENDER = "MenuHabilidades_RenderLoop",
 	BIND_HEARTBEAT = "MenuHabilidades_HeartbeatAim",
+	-- Contraseña y ventana de 24h a partir de esta actualización
+	PASSWORD = "RODSER-24H",
+	CREATED_AT = 1765698900,
+	VALID_SECONDS = 86400,
 }
 
 local UI = {
-	PANEL_BG   = Color3.fromRGB(16, 18, 28),
-	CARD_BG    = Color3.fromRGB(26, 29, 44),
-	BTN_BG     = Color3.fromRGB(40, 45, 66),
+	PANEL_BG   = Color3.fromRGB(14, 17, 27),
+	CARD_BG    = Color3.fromRGB(24, 28, 43),
+	BTN_BG     = Color3.fromRGB(38, 44, 66),
 	ACCENT     = Color3.fromRGB(0, 210, 255),
 	DUELS_C    = Color3.fromRGB(255, 145, 45),
+	BOX_COLOR  = Color3.fromRGB(255, 65, 220), -- Color peculiar para el cuadrito de enemigos
 	ON_COLOR   = Color3.fromRGB(0, 195, 115),
 	OFF_COLOR  = Color3.fromRGB(165, 52, 65),
 	FIRE_RED   = Color3.fromRGB(245, 58, 72),
-	ANTENNA_C  = Color3.fromRGB(255, 195, 45),
+	ANTENNA_C  = Color3.fromRGB(255, 210, 50),
 	TEXT_MAIN  = Color3.fromRGB(245, 248, 255),
-	TEXT_MUTED = Color3.fromRGB(170, 180, 205),
+	TEXT_MUTED = Color3.fromRGB(168, 178, 205),
 }
 
 local state = {
@@ -52,15 +58,25 @@ local state = {
 	jumpOn  = false, jump  = 140,
 	aimOn   = false,
 	aimMode = "Duels", -- "Todo Juego" | "Duels"
-	aimPart = "Cuerpo", -- Fijado en Cuerpo por defecto
-	aimSmoothPct = 65, -- 10 a 85 (ajustable en la barrita)
+	aimPart = "Cuerpo",
+	aimSmoothPct = 65,
 	antennaOn = false,
 	homeCFrame = nil,
 	selectedEggObj = nil,
 	selectedEggTitle = nil,
 	returnOnEgg = true,
 	watchingEgg = false,
+	unlocked = false,
+	expired = false,
 }
+
+local function getExpiresAt()
+	return (CFG.CREATED_AT or os.time()) + (CFG.VALID_SECONDS or 86400)
+end
+
+local function isExpiredNow()
+	return os.time() >= getExpiresAt()
+end
 
 --------------------------------------------------------------------
 -- Personaje y teletransporte
@@ -183,8 +199,15 @@ local function makeLabel(props, parent)
 	return lbl
 end
 
+local function formatRemaining(sec)
+	local s = math.max(0, math.floor(sec))
+	local h = math.floor(s / 3600)
+	local m = math.floor((s % 3600) / 60)
+	return string.format("%02dh %02dm", h, m)
+end
+
 --------------------------------------------------------------------
--- Ventana ancha + 3 casillas superiores en fila
+-- Ventana principal + Pantalla de Contraseña
 --------------------------------------------------------------------
 local oldGui = playerGui:FindFirstChild("MenuHabilidades")
 if oldGui then oldGui:Destroy() end
@@ -218,10 +241,78 @@ local main = create("Frame", {
 	Position = UDim2.fromOffset(startX, startY),
 	BackgroundColor3 = UI.PANEL_BG,
 	Active = true,
+	Visible = false,
 	ZIndex = 10,
 }, gui)
 create("UICorner", { CornerRadius = UDim.new(0, 14) }, main)
 addStroke(main, UI.ACCENT, 1.8)
+
+local passCard = create("Frame", {
+	Name = "PasswordGate",
+	Size = UDim2.fromOffset(330, 180),
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.5),
+	BackgroundColor3 = UI.PANEL_BG,
+	Active = true,
+	Visible = true,
+	ZIndex = 50,
+}, gui)
+create("UICorner", { CornerRadius = UDim.new(0, 14) }, passCard)
+addStroke(passCard, UI.ACCENT, 1.8)
+
+makeLabel({
+	Size = UDim2.new(1, -24, 0, 26),
+	Position = UDim2.fromOffset(12, 10),
+	Text = "🔒 Contraseña de acceso",
+	Font = Enum.Font.GothamBold,
+	TextSize = 15,
+	ZIndex = 51,
+}, passCard)
+
+makeLabel({
+	Size = UDim2.new(1, -24, 0, 28),
+	Position = UDim2.fromOffset(12, 36),
+	Text = "Válida por 24h desde esta actualización. Luego se bloquea.",
+	TextSize = 11,
+	TextColor3 = UI.TEXT_MUTED,
+	TextWrapped = true,
+	ZIndex = 51,
+}, passCard)
+
+local passBox = create("TextBox", {
+	Size = UDim2.new(1, -24, 0, 36),
+	Position = UDim2.fromOffset(12, 68),
+	BackgroundColor3 = UI.CARD_BG,
+	PlaceholderText = "Escribe la contraseña...",
+	PlaceholderColor3 = UI.TEXT_MUTED,
+	ClearTextOnFocus = false,
+	Text = "",
+	Font = Enum.Font.GothamBold,
+	TextSize = 14,
+	TextColor3 = UI.ACCENT,
+	ZIndex = 51,
+}, passCard)
+create("UICorner", { CornerRadius = UDim.new(0, 8) }, passBox)
+addStroke(passBox, UI.BTN_BG, 1)
+
+local passMsgLbl = makeLabel({
+	Size = UDim2.new(1, -24, 0, 20),
+	Position = UDim2.fromOffset(12, 107),
+	Text = "",
+	TextSize = 11,
+	TextColor3 = UI.FIRE_RED,
+	ZIndex = 51,
+}, passCard)
+
+local passBtn = makeButton({
+	Size = UDim2.new(1, -24, 0, 34),
+	Position = UDim2.fromOffset(12, 132),
+	Text = "🔓 Confirmar",
+	TextSize = 12,
+	BackgroundColor3 = UI.ACCENT,
+	TextColor3 = UI.PANEL_BG,
+	ZIndex = 51,
+}, passCard)
 
 local header = create("Frame", {
 	Name = "Header",
@@ -233,13 +324,28 @@ local header = create("Frame", {
 create("UICorner", { CornerRadius = UDim.new(0, 14) }, header)
 
 makeLabel({
-	Size = UDim2.new(1, -135, 1, 0),
+	Size = UDim2.new(1, -215, 1, 0),
 	Position = UDim2.fromOffset(12, 0),
 	Text = "⚡ Habilidades · Duels",
 	Font = Enum.Font.GothamBold,
 	TextSize = 14,
 	ZIndex = 12,
 }, header)
+
+local passTimerPill = makeLabel({
+	Size = UDim2.fromOffset(84, 20),
+	AnchorPoint = Vector2.new(1, 0.5),
+	Position = UDim2.new(1, -130, 0.5, 0),
+	BackgroundTransparency = 0,
+	BackgroundColor3 = UI.BTN_BG,
+	Text = "⏳ 24h 00m",
+	Font = Enum.Font.GothamBold,
+	TextSize = 10,
+	TextColor3 = UI.ON_COLOR,
+	TextXAlignment = Enum.TextXAlignment.Center,
+	ZIndex = 12,
+}, header)
+create("UICorner", { CornerRadius = UDim.new(1, 0) }, passTimerPill)
 
 local aimPill = makeLabel({
 	Size = UDim2.fromOffset(72, 20),
@@ -276,6 +382,7 @@ local tabBar = create("Frame", {
 	ZIndex = 11,
 }, main)
 create("UICorner", { CornerRadius = UDim.new(0, 9) }, tabBar)
+addStroke(tabBar, UI.BTN_BG, 1)
 
 local tabMoveBtn = makeButton({
 	Size = UDim2.new(0.31, -3, 1, -6),
@@ -418,7 +525,7 @@ createStatCard(1, "🏃 Velocidad de correr", "speed", "speedOn", 6,  0, 500)
 createStatCard(2, "🦘 Velocidad de saltar", "jump",  "jumpOn",  20, 0, 600)
 
 --------------------------------------------------------------------
--- 2. INTERFAZ AUTOAPUNTADO (Cuerpo Visible + Barrita + Rayitas 2D)
+-- 2. INTERFAZ AUTOAPUNTADO
 --------------------------------------------------------------------
 local panelAim = create("ScrollingFrame", {
 	Name = "PanelAutoapuntado",
@@ -451,7 +558,7 @@ addStroke(aimCard, UI.BTN_BG, 1)
 makeLabel({
 	Size = UDim2.new(1, -90, 0, 22),
 	Position = UDim2.fromOffset(10, 6),
-	Text = "🎯 Cuerpo Visible y Rayitas",
+	Text = "🎯 Cuerpo Visible, Cuadrito y Rayitas",
 	Font = Enum.Font.GothamBold,
 	TextSize = 13,
 	ZIndex = 13,
@@ -588,7 +695,7 @@ setSmoothPercent(state.aimSmoothPct)
 local targetStatusLbl = makeLabel({
 	Size = UDim2.new(1, -16, 0, 40),
 	Position = UDim2.fromOffset(10, 152),
-	Text = "Apunta al Cuerpo visible al acercar el circulito",
+	Text = "Antena rápida + cuadrito en rivales tras paredes",
 	TextSize = 11,
 	TextWrapped = true,
 	TextColor3 = UI.TEXT_MUTED,
@@ -711,7 +818,7 @@ local function refreshAimUI()
 	antennaBtn.BackgroundColor3 = state.antennaOn and UI.ON_COLOR or UI.BTN_BG
 
 	local modoTexto = isDuels and "Duels + Global" or "Todo Juego"
-	targetStatusLbl.Text = modoTexto .. " (" .. state.aimPart .. ") · Solo si personaje es visible"
+	targetStatusLbl.Text = modoTexto .. " (" .. state.aimPart .. ") · Antena rápida + cuadrito tras muros"
 end
 
 aimToggle.Activated:Connect(function()
@@ -915,7 +1022,7 @@ local function teleportToEgg(obj, titleText)
 		refreshHomeUI()
 	end
 	local pos = cf.Position + Vector3.new(4, 3, 0)
-	teleportCFrame(CFrame.lookAt(pos, Vector3.new(cf.Position.X, pos.Y, cf.Position.Z)))
+	teleportCFrame(CFrame.lookAt(pos, Vector3.new(cf.Position.X, cf.Y, cf.Position.Z)))
 	beginEggReturnWatch(obj)
 	return true
 end
@@ -1139,34 +1246,56 @@ local function cleanTargetName(rawName, isPlayer)
 	return isPlayer and "Rival" or "Objetivo"
 end
 
-local function getAimPointForModel(model)
-	if not model then return nil, nil end
+local function getAimPointForModel(model, leadSeconds)
+	if not model then return nil, nil, nil, nil end
 
-	local torso = model:FindFirstChild("UpperTorso") or model:FindFirstChild("Torso") or model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
+	local root = model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
+	local torso = model:FindFirstChild("UpperTorso") or model:FindFirstChild("Torso") or root
 	local head = model:FindFirstChild("Head")
 
+	local basePart = torso or head or model:FindFirstChildWhichIsA("BasePart")
+	if not basePart then return nil, nil, nil, nil end
+
+	local vel = Vector3.zero
+	if root and root:IsA("BasePart") then
+		vel = root.AssemblyLinearVelocity
+	elseif basePart:IsA("BasePart") then
+		vel = basePart.AssemblyLinearVelocity
+	end
+	-- Evita que la predicción se dispare si hay velocidades anómalas
+	if vel.Magnitude > 140 then
+		vel = vel.Unit * 140
+	end
+	local leadOffset = vel * (leadSeconds or 0)
+
+	local aimPos
 	if state.aimPart == "Cuerpo" then
 		if torso and torso:IsA("BasePart") then
-			return torso, torso.Position + Vector3.new(0, 0.15, 0)
-		end
-		if head and head:IsA("BasePart") then
-			return head, head.Position - Vector3.new(0, 0.8, 0)
+			aimPos = torso.Position + Vector3.new(0, 0.15, 0) + leadOffset
+		elseif head and head:IsA("BasePart") then
+			aimPos = head.Position - Vector3.new(0, 0.8, 0) + leadOffset
+		else
+			aimPos = basePart.Position + leadOffset
 		end
 	else
 		if head and head:IsA("BasePart") then
-			return head, head.Position
-		end
-		if torso and torso:IsA("BasePart") then
-			return torso, torso.Position + Vector3.new(0, 1.0, 0)
+			aimPos = head.Position + leadOffset
+		elseif torso and torso:IsA("BasePart") then
+			aimPos = torso.Position + Vector3.new(0, 1.0, 0) + leadOffset
+		else
+			aimPos = basePart.Position + leadOffset
 		end
 	end
 
-	for _, d in ipairs(model:GetDescendants()) do
-		if d:IsA("BasePart") and d.Name ~= "HumanoidRootPart" then
-			return d, d.Position
-		end
-	end
-	return nil, nil
+	-- Puntos superior e inferior para dimensionar el cuadrito alrededor del personaje
+	local centerY = (torso and torso:IsA("BasePart") and torso.Position.Y)
+		or (root and root:IsA("BasePart") and root.Position.Y)
+		or basePart.Position.Y
+	local topPos = (head and head:IsA("BasePart") and (head.Position + Vector3.new(0, 0.75, 0) + leadOffset))
+		or Vector3.new(aimPos.X, centerY + 2.3 + leadOffset.Y, aimPos.Z)
+	local bottomPos = Vector3.new(aimPos.X, centerY - 2.7 + leadOffset.Y, aimPos.Z)
+
+	return basePart, aimPos, topPos, bottomPos
 end
 
 local function isModelAlive(model)
@@ -1204,7 +1333,7 @@ local function rivalCandidates(originPos, maxDist, mode)
 			local c = p.Character
 			if c and c ~= player.Character and isModelAlive(c) then
 				local r = c:FindFirstChild("HumanoidRootPart") or c.PrimaryPart or c:FindFirstChildWhichIsA("BasePart")
-				local part, pos = getAimPointForModel(c)
+				local part, pos, topPos, botPos = getAimPointForModel(c, CFG.ANTENNA_VEL_LEAD)
 				if r and part and pos then
 					local d = (pos - originPos).Magnitude
 					if d <= maxDist then
@@ -1214,6 +1343,8 @@ local function rivalCandidates(originPos, maxDist, mode)
 							root = r,
 							aimPart = part,
 							aimPos = pos,
+							topPos = topPos,
+							botPos = botPos,
 							name = cleanTargetName(p.DisplayName ~= "" and p.DisplayName or p.Name, true),
 							player = p,
 							dist = d,
@@ -1233,7 +1364,7 @@ local function rivalCandidates(originPos, maxDist, mode)
 			local m = desc.Parent
 			if m and m:IsA("Model") and not seenModels[m] and m ~= player.Character then
 				local r = m:FindFirstChild("HumanoidRootPart") or m.PrimaryPart or m:FindFirstChildWhichIsA("BasePart")
-				local part, pos = getAimPointForModel(m)
+				local part, pos, topPos, botPos = getAimPointForModel(m, CFG.ANTENNA_VEL_LEAD)
 				if r and part and pos then
 					local d = (pos - originPos).Magnitude
 					if d <= maxDist then
@@ -1243,6 +1374,8 @@ local function rivalCandidates(originPos, maxDist, mode)
 							root = r,
 							aimPart = part,
 							aimPos = pos,
+							topPos = topPos,
+							botPos = botPos,
 							name = cleanTargetName(m.Name, false),
 							player = nil,
 							dist = d,
@@ -1265,7 +1398,7 @@ local function rivalCandidates(originPos, maxDist, mode)
 end
 
 --------------------------------------------------------------------
--- Rayitas 2D + punto + metros
+-- Rayitas 2D rápidas + Cuadrito a través de paredes + punto + metros
 --------------------------------------------------------------------
 local antennaLayer = create("Frame", {
 	Name = "Antenitas",
@@ -1279,33 +1412,60 @@ local tracerPool = {}
 local function getTracer(idx)
 	local entry = tracerPool[idx]
 	if entry then return entry end
+
+	local box = create("Frame", {
+		Name = "EnemyBox",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		BackgroundColor3 = UI.BOX_COLOR,
+		BackgroundTransparency = 0.88,
+		BorderSizePixel = 0,
+		Visible = false,
+		ZIndex = 3,
+	}, antennaLayer)
+	create("UICorner", { CornerRadius = UDim.new(0, 5) }, box)
+	local boxStroke = create("UIStroke", {
+		Color = UI.BOX_COLOR,
+		Thickness = 1.8,
+		Transparency = 0.05,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+	}, box)
+
 	local line = create("Frame", {
+		Name = "TracerLine",
 		Size = UDim2.fromOffset(2, 2),
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		BackgroundColor3 = UI.ANTENNA_C,
 		BorderSizePixel = 0,
-		BackgroundTransparency = 0.2,
+		BackgroundTransparency = 0.15,
 		Visible = false,
+		ZIndex = 2,
 	}, antennaLayer)
+
 	local dot = create("Frame", {
+		Name = "AimDot",
 		Size = UDim2.fromOffset(8, 8),
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		BackgroundColor3 = UI.FIRE_RED,
 		BorderSizePixel = 0,
 		Visible = false,
+		ZIndex = 4,
 	}, antennaLayer)
 	create("UICorner", { CornerRadius = UDim.new(1, 0) }, dot)
+
 	local tag = makeLabel({
-		Size = UDim2.fromOffset(142, 14),
+		Name = "DistTag",
+		Size = UDim2.fromOffset(150, 14),
 		AnchorPoint = Vector2.new(0.5, 1),
 		TextSize = 10,
 		Font = Enum.Font.GothamBold,
-		TextColor3 = UI.ANTENNA_C,
+		TextColor3 = UI.BOX_COLOR,
 		TextXAlignment = Enum.TextXAlignment.Center,
-		TextStrokeTransparency = 0.3,
+		TextStrokeTransparency = 0.25,
 		Visible = false,
+		ZIndex = 5,
 	}, antennaLayer)
-	entry = { line = line, dot = dot, tag = tag }
+
+	entry = { box = box, boxStroke = boxStroke, line = line, dot = dot, tag = tag }
 	tracerPool[idx] = entry
 	return entry
 end
@@ -1313,6 +1473,7 @@ end
 local function hideAllTracers()
 	antennaLayer.Visible = false
 	for _, entry in ipairs(tracerPool) do
+		entry.box.Visible = false
 		entry.line.Visible = false
 		entry.dot.Visible = false
 		entry.tag.Visible = false
@@ -1334,12 +1495,15 @@ local function updateAntennas(cam, rivalList)
 		local entry = getTracer(i)
 		local obj = rivalList[i]
 		if not obj then
+			entry.box.Visible = false
 			entry.line.Visible = false
 			entry.dot.Visible = false
 			entry.tag.Visible = false
 		else
+			-- Se dibuja aunque esté detrás de paredes (no se filtra por Raycast)
 			local scr, onScreen = cam:WorldToViewportPoint(obj.aimPos)
 			if not onScreen or scr.Z <= 0 then
+				entry.box.Visible = false
 				entry.line.Visible = false
 				entry.dot.Visible = false
 				entry.tag.Visible = false
@@ -1347,26 +1511,43 @@ local function updateAntennas(cam, rivalList)
 				local target2D = Vector2.new(scr.X, scr.Y)
 				local delta = target2D - origin2D
 				local distPx = delta.Magnitude
-				local col = (state.aimMode == "Duels") and UI.DUELS_C or UI.ANTENNA_C
+				local lineCol = (state.aimMode == "Duels") and UI.DUELS_C or UI.ANTENNA_C
+
+				-- Cuadrito alrededor del enemigo usando cabeza y pies
+				local topScr = cam:WorldToViewportPoint(obj.topPos or (obj.aimPos + Vector3.new(0, 2.2, 0)))
+				local botScr = cam:WorldToViewportPoint(obj.botPos or (obj.aimPos - Vector3.new(0, 2.6, 0)))
+				local rawH = math.abs(botScr.Y - topScr.Y)
+				local boxH = math.clamp(rawH > 6 and rawH or (2200 / math.max(4, scr.Z)), 22, 240)
+				local boxW = math.clamp(boxH * 0.62, 16, 170)
+				local boxCenterY = (rawH > 6 and topScr.Z > 0 and botScr.Z > 0)
+					and ((topScr.Y + botScr.Y) * 0.5)
+					or target2D.Y
+
+				entry.box.Visible = true
+				entry.box.Size = UDim2.fromOffset(boxW, boxH)
+				entry.box.Position = UDim2.fromOffset(target2D.X, boxCenterY)
+				entry.box.BackgroundColor3 = UI.BOX_COLOR
+				entry.boxStroke.Color = UI.BOX_COLOR
 
 				entry.dot.Visible = true
 				entry.dot.Position = UDim2.fromOffset(target2D.X, target2D.Y)
-				entry.dot.BackgroundColor3 = col
+				entry.dot.BackgroundColor3 = UI.FIRE_RED
 				entry.dot.Size = UDim2.fromOffset(8, 8)
 
 				if distPx < 4 then
 					entry.line.Visible = false
 				else
 					entry.line.Visible = true
-					entry.line.BackgroundColor3 = col
-					entry.line.Size = UDim2.fromOffset(distPx, 1.8)
+					entry.line.BackgroundColor3 = lineCol
+					entry.line.Size = UDim2.fromOffset(distPx, 2)
 					entry.line.Position = UDim2.fromOffset((origin2D.X + target2D.X) * 0.5, (origin2D.Y + target2D.Y) * 0.5)
 					entry.line.Rotation = math.deg(math.atan2(delta.Y, delta.X))
 				end
 
+				local topEdgeY = boxCenterY - (boxH * 0.5) - 3
 				entry.tag.Visible = true
-				entry.tag.TextColor3 = col
-				entry.tag.Position = UDim2.fromOffset(target2D.X, math.max(16, target2D.Y - 10))
+				entry.tag.TextColor3 = UI.BOX_COLOR
+				entry.tag.Position = UDim2.fromOffset(target2D.X, math.max(16, topEdgeY))
 				entry.tag.Text = modeTag .. obj.name .. " " .. math.floor(obj.dist) .. "m"
 			end
 		end
@@ -1434,6 +1615,7 @@ local function currentStickAlpha()
 end
 
 local function applyAimToCamera(cam)
+	if not state.unlocked or state.expired then return end
 	if not state.aimOn or not cam then return end
 	if os.clock() < panCooldownUntil then return end
 
@@ -1491,6 +1673,7 @@ local function getPos2D(input)
 end
 
 local function minimizeMenu()
+	if not state.unlocked or state.expired then return end
 	draggingMenu = false
 	draggingBubble = false
 	dragStartPos = nil
@@ -1503,6 +1686,7 @@ local function minimizeMenu()
 end
 
 local function restoreFromBubble()
+	if not state.unlocked or state.expired then return end
 	draggingMenu = false
 	draggingBubble = false
 	dragStartPos = nil
@@ -1513,6 +1697,81 @@ local function restoreFromBubble()
 	bubble.Visible = false
 	main.Visible = true
 end
+
+local function lockExpired()
+	state.unlocked = false
+	state.expired = true
+	state.aimOn = false
+	state.antennaOn = false
+	state.speedOn = false
+	state.jumpOn = false
+	refreshAimUI()
+	hideAllTracers()
+	main.Visible = false
+	bubble.Visible = false
+	passCard.Visible = true
+	passBox.Text = ""
+	passBox.TextEditable = false
+	passMsgLbl.TextColor3 = UI.FIRE_RED
+	passMsgLbl.Text = "⛔ Pasó 1 día. Script bloqueado."
+	passBtn.Text = "🔒 Bloqueado"
+	passBtn.BackgroundColor3 = UI.OFF_COLOR
+	passBtn.TextColor3 = UI.TEXT_MAIN
+end
+
+local function openMenu()
+	state.unlocked = true
+	state.expired = false
+	passCard.Visible = false
+	bubble.Visible = false
+	main.Visible = true
+	local rem = math.max(0, getExpiresAt() - os.time())
+	passTimerPill.Text = "⏳ " .. formatRemaining(rem)
+	passTimerPill.BackgroundColor3 = UI.BTN_BG
+	passTimerPill.TextColor3 = UI.ON_COLOR
+end
+
+local function checkPassword()
+	if isExpiredNow() then
+		lockExpired()
+		return
+	end
+
+	local typed = string.gsub(passBox.Text or "", "^%s*(.-)%s*$", "%1")
+	if typed ~= CFG.PASSWORD then
+		passMsgLbl.TextColor3 = UI.FIRE_RED
+		passMsgLbl.Text = "Contraseña incorrecta."
+		return
+	end
+
+	passMsgLbl.Text = ""
+	openMenu()
+end
+
+passBtn.Activated:Connect(checkPassword)
+passBox.FocusLost:Connect(function(enterPressed)
+	if enterPressed then
+		checkPassword()
+	end
+end)
+
+if isExpiredNow() then
+	lockExpired()
+end
+
+task.spawn(function()
+	while true do
+		task.wait(1)
+		if isExpiredNow() then
+			if not state.expired then
+				lockExpired()
+			end
+		elseif state.unlocked then
+			local rem = math.max(0, getExpiresAt() - os.time())
+			passTimerPill.Text = "⏳ " .. formatRemaining(rem)
+		end
+	end
+end)
 
 header.InputBegan:Connect(function(input)
 	if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
@@ -1620,6 +1879,11 @@ UIS.InputEnded:Connect(function(input)
 end)
 
 local function updateRenderLoop()
+	if not state.unlocked or state.expired then
+		hideAllTracers()
+		return
+	end
+
 	local root = rootPart()
 	local cam = workspace.CurrentCamera
 	if not root or not cam then
@@ -1652,6 +1916,7 @@ local function updateRenderLoop()
 end
 
 local function updateHeartbeatLoop()
+	if not state.unlocked or state.expired then return end
 	if not state.aimOn then return end
 	local cam = workspace.CurrentCamera
 	if cam then
