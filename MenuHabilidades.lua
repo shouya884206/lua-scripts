@@ -1,4 +1,4 @@
--- MenuHabilidades.lua (Línea y Cuadrito anclados al personaje + Colores editables + 24h desde 1ra activación)
+-- MenuHabilidades.lua (Anclaje directo al personaje + Colores editables + 24h desde 1ra activación)
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
@@ -1360,7 +1360,7 @@ local function cleanTargetName(rawName, isPlayer)
 	return isPlayer and "Rival" or "Objetivo"
 end
 
--- Ancla directa al personaje real: sigue cualquier movimiento rápido o salto tal como está
+-- Ancla directa al pivote/cuerpo del personaje para que siga cualquier salto o desplazamiento rápido
 local function getAnchoredBodyPoint(model)
 	if not model then return nil, nil end
 
@@ -1368,17 +1368,20 @@ local function getAnchoredBodyPoint(model)
 	local torso = model:FindFirstChild("UpperTorso") or model:FindFirstChild("Torso") or root
 	local head = model:FindFirstChild("Head")
 
-	local anchorPart = torso or root or head or model:FindFirstChildWhichIsA("BasePart")
+	local anchorPart = root or torso or head or model:FindFirstChildWhichIsA("BasePart")
 	if not anchorPart then return nil, nil end
+
+	local pivotOk, pivotCf = pcall(function() return model:GetPivot() end)
+	local basePos = (pivotOk and pivotCf and pivotCf.Position) or anchorPart.Position
 
 	local aimPos
 	if state.aimPart == "Cuerpo" then
-		aimPos = (torso and torso:IsA("BasePart") and torso.Position) or anchorPart.Position
+		aimPos = (torso and torso:IsA("BasePart") and torso.Position) or basePos
 	else
-		aimPos = (head and head:IsA("BasePart") and head.Position) or anchorPart.Position
+		aimPos = (head and head:IsA("BasePart") and head.Position) or (basePos + Vector3.new(0, 1.35, 0))
 	end
 
-	return anchorPart, aimPos
+	return anchorPart, basePos, aimPos
 end
 
 local function isModelAlive(model)
@@ -1415,16 +1418,17 @@ local function rivalCandidates(originPos, maxDist, mode)
 		if p ~= player then
 			local c = p.Character
 			if c and c ~= player.Character and isModelAlive(c) then
-				local anchorPart, pos = getAnchoredBodyPoint(c)
-				if anchorPart and pos then
-					local d = (pos - originPos).Magnitude
+				local anchorPart, basePos, aimPos = getAnchoredBodyPoint(c)
+				if anchorPart and basePos and aimPos then
+					local d = (basePos - originPos).Magnitude
 					if d <= maxDist then
 						seenModels[c] = true
 						local entry = {
 							model = c,
 							root = anchorPart,
+							anchorPos = basePos,
 							aimPart = anchorPart,
-							aimPos = pos,
+							aimPos = aimPos,
 							name = cleanTargetName(p.DisplayName ~= "" and p.DisplayName or p.Name, true),
 							player = p,
 							dist = d,
@@ -1443,16 +1447,17 @@ local function rivalCandidates(originPos, maxDist, mode)
 		if desc:IsA("Humanoid") and desc.Health > 0 then
 			local m = desc.Parent
 			if m and m:IsA("Model") and not seenModels[m] and m ~= player.Character then
-				local anchorPart, pos = getAnchoredBodyPoint(m)
-				if anchorPart and pos then
-					local d = (pos - originPos).Magnitude
+				local anchorPart, basePos, aimPos = getAnchoredBodyPoint(m)
+				if anchorPart and basePos and aimPos then
+					local d = (basePos - originPos).Magnitude
 					if d <= maxDist then
 						seenModels[m] = true
 						local entry = {
 							model = m,
 							root = anchorPart,
+							anchorPos = basePos,
 							aimPart = anchorPart,
-							aimPos = pos,
+							aimPos = aimPos,
 							name = cleanTargetName(m.Name, false),
 							player = nil,
 							dist = d,
@@ -1579,7 +1584,7 @@ local function updateAntennas(cam, rivalList)
 			entry.dot.Visible = false
 			entry.tag.Visible = false
 		else
-			local anchorWorld = (obj.root and obj.root.Position) or obj.aimPos
+			local anchorWorld = obj.anchorPos or (obj.root and obj.root.Position) or obj.aimPos
 			local anchorScr, anchorOnScreen = cam:WorldToViewportPoint(anchorWorld)
 
 			if not anchorOnScreen or anchorScr.Z <= 0.1 then
@@ -1588,11 +1593,9 @@ local function updateAntennas(cam, rivalList)
 				entry.dot.Visible = false
 				entry.tag.Visible = false
 			else
-				-- Punto 2D exacto anclado al personaje real en este cuadro
 				local anchored2D = Vector2.new(anchorScr.X, anchorScr.Y)
-				local boxSize = math.clamp(1900 / math.max(5, anchorScr.Z), 18, 170)
-				local boxW = boxSize * 0.62
-				local boxH = boxSize
+				local boxH = math.clamp(2200 / math.max(6, anchorScr.Z), 22, 160)
+				local boxW = boxH * 0.65
 
 				entry.box.Visible = true
 				entry.box.Size = UDim2.fromOffset(boxW, boxH)
@@ -1605,7 +1608,6 @@ local function updateAntennas(cam, rivalList)
 				entry.dot.BackgroundColor3 = UI.FIRE_RED
 				entry.dot.Size = UDim2.fromOffset(7, 7)
 
-				-- Línea anclada al mismo punto del personaje en pantalla
 				local delta = anchored2D - origin2D
 				local distPx = delta.Magnitude
 
@@ -1700,23 +1702,11 @@ local function applyAimToCamera(cam)
 	local target = findVisibleRivalInCircle(cam, candidates)
 	if not target or not target.aimPos then return end
 
-	local toTarget = target.aimPos - originPos
-	if toTarget.Magnitude < 0.05 then return end
+	local deltaPos = target.aimPos - originPos
+	if deltaPos.Magnitude < 0.05 then return end
 
-	local currentLook = cam.CFrame.LookVector
-	local desiredLook = toTarget.Unit
-	local blendedLook = currentLook:Lerp(desiredLook, currentStickAlpha())
-	if blendedLook.Magnitude > 0.001 then
-		local finalLook = blendedLook.Unit
-		local rightVec = finalLook:Cross(Vector3.yAxis)
-		if rightVec.Magnitude < 0.001 then
-			rightVec = Vector3.xAxis
-		else
-			rightVec = rightVec.Unit
-		end
-		local upVec = rightVec:Cross(finalLook).Unit
-		cam.CFrame = CFrame.fromMatrix(originPos, rightVec, upVec, -finalLook)
-	end
+	local desiredCf = CFrame.lookAt(originPos, target.aimPos)
+	cam.CFrame = cam.CFrame:Lerp(desiredCf, math.clamp(currentStickAlpha() * 0.45, 0.05, 0.55))
 end
 
 --------------------------------------------------------------------
@@ -1988,6 +1978,10 @@ local function updateRenderLoop()
 		return
 	end
 
+	if state.aimOn then
+		applyAimToCamera(cam)
+	end
+
 	local originPos = cam.CFrame.Position
 	local maxDist = math.max(
 		CFG.ANTENNA_MAX_DISTANCE,
@@ -2005,10 +1999,6 @@ local function updateRenderLoop()
 		updateAntennas(cam, tracerList)
 	else
 		hideAllTracers()
-	end
-
-	if state.aimOn then
-		applyAimToCamera(cam)
 	end
 end
 
