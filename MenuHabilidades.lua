@@ -1,7 +1,7 @@
--- MenuHabilidades.lua (Duels + Todo Juego combinados · Rayitas 2D + Circulito con barrita)
--- * Combina criterio de Duels (evitar equipo/color) con respaldo global de Todo Juego si hace falta
--- * Autoapuntado y Antena funcionan al mismo tiempo sin apagarse entre sí
--- * Circulito con barrita izquierda/derecha de fijación + despegue al mover la pantalla
+-- MenuHabilidades.lua (Autoapuntado al Cuerpo cuando el personaje es visible + Rayitas 2D)
+-- * Prioriza el Cuerpo al acercar el circulito cuando el personaje es visible (sin pared en medio)
+-- * Mantiene barrita izquierda/derecha de fijación y despegue al mover la pantalla hacia otro lado
+-- * Conserva las rayitas 2D con metros y el filtro de Duels + Respaldo Global
 
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
@@ -23,15 +23,17 @@ end)
 local CFG = {
 	DEFAULT_SPEED = 16,
 	DEFAULT_JUMP = 50,
-	AIM_MAX_DISTANCE_ALL = 320,
-	AIM_MAX_DISTANCE_DUELS = 360,
-	ANTENNA_MAX_DISTANCE = 180,
-	AIM_CAPTURE_RADIUS_PX = 140,
-	AIM_SMOOTH_MIN = 0.10,
-	AIM_SMOOTH_MAX = 0.85,
-	PAN_DRAG_THRESHOLD = 13,
-	PAN_COOLDOWN_SECONDS = 0.18,
-	BIND_NAME = "MenuHabilidades_RenderLoop",
+	AIM_MAX_DISTANCE_ALL = 350,
+	AIM_MAX_DISTANCE_DUELS = 380,
+	ANTENNA_MAX_DISTANCE = 240,
+	AIM_CAPTURE_RADIUS_PX = 280,
+	AIM_SMOOTH_MIN = 0.45,
+	AIM_SMOOTH_MAX = 0.98,
+	PAN_DRAG_THRESHOLD = 22,
+	PAN_COOLDOWN_SECONDS = 0.10,
+	REQUIRE_VISIBLE_FOR_AIM = true,
+	BIND_RENDER = "MenuHabilidades_RenderLoop",
+	BIND_HEARTBEAT = "MenuHabilidades_HeartbeatAim",
 }
 
 local UI = {
@@ -54,8 +56,8 @@ local state = {
 	jumpOn  = false, jump  = 140,
 	aimOn   = false,
 	aimMode = "Duels", -- "Todo Juego" | "Duels"
-	aimPart = "Cuerpo", -- "Cabeza" | "Cuerpo"
-	aimSmoothPct = 35,
+	aimPart = "Cuerpo", -- Fijado en Cuerpo por defecto
+	aimSmoothPct = 65, -- 10 a 85 (ajustable en la barrita)
 	antennaOn = false,
 	homeCFrame = nil,
 	selectedEggObj = nil,
@@ -394,7 +396,7 @@ createStatCard(1, "🏃 Velocidad de correr", "speed", "speedOn", 6,  0, 500)
 createStatCard(2, "🦘 Velocidad de saltar", "jump",  "jumpOn",  20, 0, 600)
 
 --------------------------------------------------------------------
--- 2. INTERFAZ AUTOAPUNTADO (Duels + Todo Juego + Rayitas 2D)
+-- 2. INTERFAZ AUTOAPUNTADO (Cuerpo Visible + Barrita + Rayitas 2D)
 --------------------------------------------------------------------
 local panelAim = create("ScrollingFrame", {
 	Name = "PanelAutoapuntado",
@@ -425,7 +427,7 @@ addStroke(aimCard, UI.BTN_BG, 1)
 makeLabel({
 	Size = UDim2.new(1, -90, 0, 22),
 	Position = UDim2.fromOffset(10, 6),
-	Text = "🎯 Circulito y Rayitas · Duels + Global",
+	Text = "🎯 Cuerpo Visible y Rayitas",
 	Font = Enum.Font.GothamBold,
 	TextSize = 13,
 }, aimCard)
@@ -476,7 +478,7 @@ addStroke(sliderRow, UI.BTN_BG, 1)
 local sliderHeaderLbl = makeLabel({
 	Size = UDim2.new(1, -12, 0, 16),
 	Position = UDim2.fromOffset(8, 2),
-	Text = "🎚️ Fijación: 35% (Suave)",
+	Text = "🎚️ Fijación: 65% (Firme)",
 	Font = Enum.Font.GothamBold,
 	TextSize = 10,
 	TextColor3 = UI.ACCENT,
@@ -491,7 +493,7 @@ local sliderTrack = create("Frame", {
 addCorner(sliderTrack, UDim.new(1, 0))
 
 local sliderFill = create("Frame", {
-	Size = UDim2.new(0.35, 0, 1, 0),
+	Size = UDim2.new(0.73, 0, 1, 0),
 	BackgroundColor3 = UI.ACCENT,
 	BorderSizePixel = 0,
 }, sliderTrack)
@@ -500,7 +502,7 @@ addCorner(sliderFill, UDim.new(1, 0))
 local sliderKnob = create("Frame", {
 	Size = UDim2.fromOffset(18, 18),
 	AnchorPoint = Vector2.new(0.5, 0.5),
-	Position = UDim2.new(0.35, 0, 0.5, 0),
+	Position = UDim2.new(0.73, 0, 0.5, 0),
 	BackgroundColor3 = UI.TEXT_MAIN,
 	BorderSizePixel = 0,
 }, sliderTrack)
@@ -563,7 +565,7 @@ setSmoothPercent(state.aimSmoothPct)
 local targetStatusLbl = makeLabel({
 	Size = UDim2.new(1, -16, 0, 40),
 	Position = UDim2.fromOffset(10, 152),
-	Text = "Prioriza rivales por equipo/color + respaldo global",
+	Text = "Apunta al Cuerpo visible al acercar el circulito",
 	TextSize = 11,
 	TextWrapped = true,
 	TextColor3 = UI.TEXT_MUTED,
@@ -670,15 +672,15 @@ local function refreshAimUI()
 	modeDuelsBtn.BackgroundColor3 = isDuels and UI.DUELS_C or UI.BTN_BG
 	modeDuelsBtn.TextColor3 = isDuels and UI.PANEL_BG or UI.TEXT_MAIN
 
-	partBtn.Text = state.aimPart == "Cabeza" and "🎯 Zona: Cabeza" or "🛡️ Zona: Cuerpo"
-	partBtn.BackgroundColor3 = state.aimPart == "Cabeza" and UI.BTN_BG or UI.ACCENT
-	partBtn.TextColor3 = state.aimPart == "Cabeza" and UI.TEXT_MAIN or UI.PANEL_BG
+	partBtn.Text = state.aimPart == "Cuerpo" and "🛡️ Zona: Cuerpo" or "🎯 Zona: Cabeza"
+	partBtn.BackgroundColor3 = state.aimPart == "Cuerpo" and UI.ACCENT or UI.BTN_BG
+	partBtn.TextColor3 = state.aimPart == "Cuerpo" and UI.PANEL_BG or UI.TEXT_MAIN
 
 	antennaBtn.Text = state.antennaOn and "📡 Antena: ON" or "📡 Antena: OFF"
 	antennaBtn.BackgroundColor3 = state.antennaOn and UI.ON_COLOR or UI.BTN_BG
 
-	local modoTexto = isDuels and "Duels + Respaldo Global" or "Todo Juego"
-	targetStatusLbl.Text = modoTexto .. " (" .. state.aimPart .. ") · Aim y Antena independientes"
+	local modoTexto = isDuels and "Duels + Global" or "Todo Juego"
+	targetStatusLbl.Text = modoTexto .. " (" .. state.aimPart .. ") · Solo si personaje es visible"
 end
 
 aimToggle.Activated:Connect(function()
@@ -1104,22 +1106,22 @@ end
 local function getAimPointForModel(model)
 	if not model then return nil, nil end
 
-	local head = model:FindFirstChild("Head")
 	local torso = model:FindFirstChild("UpperTorso") or model:FindFirstChild("Torso") or model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
+	local head = model:FindFirstChild("Head")
 
-	if state.aimPart == "Cabeza" then
-		if head and head:IsA("BasePart") then
-			return head, head.Position
-		end
+	if state.aimPart == "Cuerpo" then
 		if torso and torso:IsA("BasePart") then
-			return torso, torso.Position + Vector3.new(0, 1.1, 0)
+			return torso, torso.Position + Vector3.new(0, 0.15, 0)
+		end
+		if head and head:IsA("BasePart") then
+			return head, head.Position - Vector3.new(0, 0.8, 0)
 		end
 	else
-		if torso and torso:IsA("BasePart") then
-			return torso, torso.Position + Vector3.new(0, 0.2, 0)
-		end
 		if head and head:IsA("BasePart") then
 			return head, head.Position
+		end
+		if torso and torso:IsA("BasePart") then
+			return torso, torso.Position + Vector3.new(0, 1.0, 0)
 		end
 	end
 
@@ -1137,6 +1139,24 @@ local function isModelAlive(model)
 		return hum.Health > 0
 	end
 	return true
+end
+
+local function isTargetVisible(originPos, targetPos, targetModel)
+	if not targetModel then return true end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	local ignore = {}
+	if player.Character then table.insert(ignore, player.Character) end
+	params.FilterDescendantsInstances = ignore
+
+	local dir = targetPos - originPos
+	if dir.Magnitude < 0.2 then return true end
+
+	local hit = workspace:Raycast(originPos, dir, params)
+	if not hit or not hit.Instance then
+		return true
+	end
+	return hit.Instance:IsDescendantOf(targetModel)
 end
 
 local function rivalCandidates(originPos, maxDist, mode)
@@ -1201,7 +1221,6 @@ local function rivalCandidates(originPos, maxDist, mode)
 		end
 	end
 
-	-- Si el filtro de Duels no encuentra rivales por equipo/color, usa el respaldo global
 	local result = (#filtered > 0) and filtered or fallbackAll
 	table.sort(result, function(a, b)
 		return a.dist < b.dist
@@ -1319,7 +1338,7 @@ local function updateAntennas(cam, rivalList)
 end
 
 --------------------------------------------------------------------
--- Circulito con fijación graduada + Despegue al mover la pantalla
+-- Circulito al ver cuerpo + Despegue al mover la pantalla
 --------------------------------------------------------------------
 local panCooldownUntil = 0
 local lastTouchPos = {}
@@ -1376,20 +1395,24 @@ UIS.InputEnded:Connect(function(input)
 	end
 end)
 
-local function findRivalInCircle(cam, rivalList)
+local function findVisibleRivalInCircle(cam, rivalList)
 	if not cam or #rivalList == 0 then return nil end
 	local viewport = cam.ViewportSize
 	local center = Vector2.new(viewport.X * 0.5, viewport.Y * 0.5)
+	local camPos = cam.CFrame.Position
 	local best = nil
 	local bestDistPx = CFG.AIM_CAPTURE_RADIUS_PX
 
 	for _, r in ipairs(rivalList) do
-		local scr, onScreen = cam:WorldToViewportPoint(r.aimPos)
-		if onScreen and scr.Z > 0 then
-			local pxDist = (Vector2.new(scr.X, scr.Y) - center).Magnitude
-			if pxDist <= bestDistPx then
-				bestDistPx = pxDist
-				best = r
+		local visibleOk = (not CFG.REQUIRE_VISIBLE_FOR_AIM) or isTargetVisible(camPos, r.aimPos, r.model)
+		if visibleOk then
+			local scr, onScreen = cam:WorldToViewportPoint(r.aimPos)
+			if onScreen and scr.Z > 0 then
+				local pxDist = (Vector2.new(scr.X, scr.Y) - center).Magnitude
+				if pxDist <= bestDistPx then
+					bestDistPx = pxDist
+					best = r
+				end
 			end
 		end
 	end
@@ -1402,26 +1425,36 @@ local function currentStickAlpha()
 	return CFG.AIM_SMOOTH_MIN + ratio * (CFG.AIM_SMOOTH_MAX - CFG.AIM_SMOOTH_MIN)
 end
 
-local function applyCircleSnap(cam, rivalList)
+local function applyAimToCamera(cam)
 	if not state.aimOn or not cam then return end
 	if os.clock() < panCooldownUntil then return end
 
-	local target = findRivalInCircle(cam, rivalList)
+	local originPos = cam.CFrame.Position
+	local aimLimit = (state.aimMode == "Duels") and CFG.AIM_MAX_DISTANCE_DUELS or CFG.AIM_MAX_DISTANCE_ALL
+	local candidates = rivalCandidates(originPos, aimLimit, state.aimMode)
+	local target = findVisibleRivalInCircle(cam, candidates)
 	if not target or not target.aimPos then return end
 
-	local camPos = cam.CFrame.Position
-	local toTarget = target.aimPos - camPos
+	local toTarget = target.aimPos - originPos
 	if toTarget.Magnitude < 0.05 then return end
 
 	local currentLook = cam.CFrame.LookVector
 	local desiredLook = toTarget.Unit
 	local blendedLook = currentLook:Lerp(desiredLook, currentStickAlpha())
 	if blendedLook.Magnitude > 0.001 then
-		cam.CFrame = CFrame.lookAt(camPos, camPos + blendedLook.Unit)
+		local finalLook = blendedLook.Unit
+		local rightVec = finalLook:Cross(Vector3.yAxis)
+		if rightVec.Magnitude < 0.001 then
+			rightVec = Vector3.xAxis
+		else
+			rightVec = rightVec.Unit
+		end
+		local upVec = rightVec:Cross(finalLook).Unit
+		cam.CFrame = CFrame.fromMatrix(originPos, rightVec, upVec, -finalLook)
 	end
 end
 
-local function updateLoop()
+local function updateRenderLoop()
 	local root = rootPart()
 	local cam = workspace.CurrentCamera
 	if not root or not cam then
@@ -1449,19 +1482,23 @@ local function updateLoop()
 	end
 
 	if state.aimOn then
-		local aimList = {}
-		local aimLimit = (state.aimMode == "Duels") and CFG.AIM_MAX_DISTANCE_DUELS or CFG.AIM_MAX_DISTANCE_ALL
-		for _, c in ipairs(candidates) do
-			if c.dist <= aimLimit then
-				table.insert(aimList, c)
-			end
-		end
-		applyCircleSnap(cam, aimList)
+		applyAimToCamera(cam)
 	end
 end
 
-pcall(function() RunService:UnbindFromRenderStep(CFG.BIND_NAME) end)
-RunService:BindToRenderStep(CFG.BIND_NAME, Enum.RenderPriority.Camera.Value + 1, updateLoop)
+local function updateHeartbeatLoop()
+	if not state.aimOn then return end
+	local cam = workspace.CurrentCamera
+	if cam then
+		applyAimToCamera(cam)
+	end
+end
+
+pcall(function() RunService:UnbindFromRenderStep(CFG.BIND_RENDER) end)
+RunService:BindToRenderStep(CFG.BIND_RENDER, Enum.RenderPriority.Last.Value, updateRenderLoop)
+
+pcall(function() RunService:UnbindFromHeartbeat(CFG.BIND_HEARTBEAT) end)
+RunService:BindToHeartbeat(CFG.BIND_HEARTBEAT, updateHeartbeatLoop)
 
 --------------------------------------------------------------------
 -- Burbuja y arrastre táctil Android
