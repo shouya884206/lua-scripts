@@ -1,4 +1,4 @@
--- MenuHabilidades.lua (Completo: Contraseña RODSER-NUEVA-24H + 24h desde carga + Antena Rápida + Cuadrito 2D)
+-- MenuHabilidades.lua (Línea y Cuadrito anclados al personaje + Colores editables + 24h desde 1ra activación)
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
@@ -14,7 +14,7 @@ pcall(function()
 end)
 
 --------------------------------------------------------------------
--- Configuración y paleta (Contraseña + 24h desde que se ejecuta)
+-- Configuración y paleta
 --------------------------------------------------------------------
 local CFG = {
 	DEFAULT_SPEED = 16,
@@ -22,7 +22,6 @@ local CFG = {
 	AIM_MAX_DISTANCE_ALL = 350,
 	AIM_MAX_DISTANCE_DUELS = 380,
 	ANTENNA_MAX_DISTANCE = 260,
-	ANTENNA_VEL_LEAD = 0.085,
 	AIM_CAPTURE_RADIUS_PX = 280,
 	AIM_SMOOTH_MIN = 0.45,
 	AIM_SMOOTH_MAX = 0.98,
@@ -31,10 +30,10 @@ local CFG = {
 	REQUIRE_VISIBLE_FOR_AIM = true,
 	BIND_RENDER = "MenuHabilidades_RenderLoop",
 	BIND_HEARTBEAT = "MenuHabilidades_HeartbeatAim",
-	-- Contraseña vigente y 24h a partir de la ejecución de esta actualización
+	-- Contraseña y ventana de 24h desde la primera activación
 	PASSWORD = "RODSER-NUEVA-24H",
-	CREATED_AT = os.time(),
 	VALID_SECONDS = 86400,
+	TIMER_FILE = "RodserMenu_FirstActivation_v1.txt",
 }
 
 local UI = {
@@ -52,6 +51,60 @@ local UI = {
 	TEXT_MUTED = Color3.fromRGB(168, 178, 205),
 }
 
+local LINE_PALETTE = {
+	{ name = "Naranja",  color = Color3.fromRGB(255, 145, 45) },
+	{ name = "Amarillo", color = Color3.fromRGB(255, 210, 50) },
+	{ name = "Cian",     color = Color3.fromRGB(0, 225, 255) },
+	{ name = "Lima",     color = Color3.fromRGB(70, 245, 125) },
+	{ name = "Rojo",     color = Color3.fromRGB(255, 65, 85) },
+	{ name = "Blanco",   color = Color3.fromRGB(245, 248, 255) },
+}
+
+local BOX_PALETTE = {
+	{ name = "Magenta",  color = Color3.fromRGB(255, 65, 220) },
+	{ name = "Cian",     color = Color3.fromRGB(0, 225, 255) },
+	{ name = "Lima",     color = Color3.fromRGB(70, 245, 125) },
+	{ name = "Ámbar",    color = Color3.fromRGB(255, 185, 45) },
+	{ name = "Rojo",     color = Color3.fromRGB(255, 65, 85) },
+	{ name = Color3.fromRGB(245, 248, 255) },
+}
+
+local function nowUnix()
+	local ok, dt = pcall(function()
+		return DateTime.now().UnixTimestamp
+	end)
+	if ok and type(dt) == "number" and dt > 0 then
+		return dt
+	end
+	return os.time()
+end
+
+local function loadSavedActivationTime()
+	local saved = nil
+	pcall(function()
+		if type(isfile) == "function" and type(readfile) == "function" then
+			if isfile(CFG.TIMER_FILE) then
+				local raw = readfile(CFG.TIMER_FILE)
+				if type(raw) == "string" then
+					local passPart, tsPart = string.match(raw, "^(.-)|(%d+)$")
+					if passPart == CFG.PASSWORD and tonumber(tsPart) then
+						saved = tonumber(tsPart)
+					end
+				end
+			end
+		end
+	end)
+	return saved
+end
+
+local function saveActivationTime(ts)
+	pcall(function()
+		if type(writefile) == "function" then
+			writefile(CFG.TIMER_FILE, CFG.PASSWORD .. "|" .. tostring(math.floor(ts)))
+		end
+	end)
+end
+
 local state = {
 	activeTab = "Movimiento",
 	speedOn = false, speed = 36,
@@ -61,6 +114,8 @@ local state = {
 	aimPart = "Cuerpo",
 	aimSmoothPct = 65,
 	antennaOn = false,
+	lineColorIdx = 1,
+	boxColorIdx = 1,
 	homeCFrame = nil,
 	selectedEggObj = nil,
 	selectedEggTitle = nil,
@@ -68,14 +123,30 @@ local state = {
 	watchingEgg = false,
 	unlocked = false,
 	expired = false,
+	firstActivatedAt = loadSavedActivationTime(),
 }
 
+local function currentLineColorEntry()
+	return LINE_PALETTE[state.lineColorIdx] or LINE_PALETTE[1]
+end
+
+local function currentBoxColorEntry()
+	return BOX_PALETTE[state.boxColorIdx] or BOX_PALETTE[1]
+end
+
 local function getExpiresAt()
-	return (CFG.CREATED_AT or os.time()) + (CFG.VALID_SECONDS or 86400)
+	if not state.firstActivatedAt then
+		return nil
+	end
+	return state.firstActivatedAt + (CFG.VALID_SECONDS or 86400)
 end
 
 local function isExpiredNow()
-	return os.time() >= getExpiresAt()
+	local exp = getExpiresAt()
+	if not exp then
+		return false
+	end
+	return nowUnix() >= exp
 end
 
 --------------------------------------------------------------------
@@ -203,7 +274,8 @@ local function formatRemaining(sec)
 	local s = math.max(0, math.floor(sec))
 	local h = math.floor(s / 3600)
 	local m = math.floor((s % 3600) / 60)
-	return string.format("%02dh %02dm", h, m)
+	local seg = s % 60
+	return string.format("%02dh %02dm %02ds", h, m, seg)
 end
 
 --------------------------------------------------------------------
@@ -272,7 +344,7 @@ makeLabel({
 makeLabel({
 	Size = UDim2.new(1, -24, 0, 28),
 	Position = UDim2.fromOffset(12, 36),
-	Text = "Válida por 24h desde que se carga. Luego se bloquea.",
+	Text = "Corre 24h desde tu 1ra activación (sigue contando fuera del juego).",
 	TextSize = 11,
 	TextColor3 = UI.TEXT_MUTED,
 	TextWrapped = true,
@@ -325,7 +397,7 @@ local header = create("Frame", {
 create("UICorner", { CornerRadius = UDim.new(0, 14) }, header)
 
 makeLabel({
-	Size = UDim2.new(1, -215, 1, 0),
+	Size = UDim2.new(1, -235, 1, 0),
 	Position = UDim2.fromOffset(12, 0),
 	Text = "⚡ Habilidades · Duels",
 	Font = Enum.Font.GothamBold,
@@ -334,12 +406,12 @@ makeLabel({
 }, header)
 
 local passTimerPill = makeLabel({
-	Size = UDim2.fromOffset(84, 20),
+	Size = UDim2.fromOffset(102, 20),
 	AnchorPoint = Vector2.new(1, 0.5),
 	Position = UDim2.new(1, -130, 0.5, 0),
 	BackgroundTransparency = 0,
 	BackgroundColor3 = UI.BTN_BG,
-	Text = "⏳ 24h 00m",
+	Text = "⏳ 24h 00m 00s",
 	Font = Enum.Font.GothamBold,
 	TextSize = 10,
 	TextColor3 = UI.ON_COLOR,
@@ -548,7 +620,7 @@ create("UIListLayout", {
 }, panelAim)
 
 local aimCard = create("Frame", {
-	Size = UDim2.new(1, -4, 0, 198),
+	Size = UDim2.new(1, -4, 0, 226),
 	BackgroundColor3 = UI.CARD_BG,
 	LayoutOrder = 1,
 	ZIndex = 12,
@@ -574,40 +646,55 @@ local aimToggle = makeButton({
 }, aimCard)
 
 local modeAllBtn = makeButton({
-	Size = UDim2.new(0.5, -11, 0, 28),
-	Position = UDim2.fromOffset(8, 33),
+	Size = UDim2.new(0.5, -11, 0, 26),
+	Position = UDim2.fromOffset(8, 32),
 	Text = "🌐 Todo Juego",
 	TextSize = 11,
 	ZIndex = 13,
 }, aimCard)
 
 local modeDuelsBtn = makeButton({
-	Size = UDim2.new(0.5, -11, 0, 28),
+	Size = UDim2.new(0.5, -11, 0, 26),
 	AnchorPoint = Vector2.new(1, 0),
-	Position = UDim2.new(1, -8, 0, 33),
+	Position = UDim2.new(1, -8, 0, 32),
 	Text = "⚔️ Duels + Global",
 	TextSize = 11,
 	ZIndex = 13,
 }, aimCard)
 
 local partBtn = makeButton({
-	Size = UDim2.new(0.5, -11, 0, 28),
-	Position = UDim2.fromOffset(8, 67),
+	Size = UDim2.new(0.5, -11, 0, 26),
+	Position = UDim2.fromOffset(8, 63),
 	TextSize = 11,
 	ZIndex = 13,
 }, aimCard)
 
 local antennaBtn = makeButton({
-	Size = UDim2.new(0.5, -11, 0, 28),
+	Size = UDim2.new(0.5, -11, 0, 26),
 	AnchorPoint = Vector2.new(1, 0),
-	Position = UDim2.new(1, -8, 0, 67),
+	Position = UDim2.new(1, -8, 0, 63),
 	TextSize = 11,
 	ZIndex = 13,
 }, aimCard)
 
+local lineColorBtn = makeButton({
+	Size = UDim2.new(0.5, -11, 0, 26),
+	Position = UDim2.fromOffset(8, 94),
+	TextSize = 10,
+	ZIndex = 13,
+}, aimCard)
+
+local boxColorBtn = makeButton({
+	Size = UDim2.new(0.5, -11, 0, 26),
+	AnchorPoint = Vector2.new(1, 0),
+	Position = UDim2.new(1, -8, 0, 94),
+	TextSize = 10,
+	ZIndex = 13,
+}, aimCard)
+
 local sliderRow = create("Frame", {
-	Size = UDim2.new(1, -16, 0, 44),
-	Position = UDim2.fromOffset(8, 102),
+	Size = UDim2.new(1, -16, 0, 42),
+	Position = UDim2.fromOffset(8, 126),
 	BackgroundColor3 = UI.PANEL_BG,
 	ZIndex = 13,
 }, aimCard)
@@ -615,7 +702,7 @@ create("UICorner", { CornerRadius = UDim.new(0, 8) }, sliderRow)
 addStroke(sliderRow, UI.BTN_BG, 1)
 
 local sliderHeaderLbl = makeLabel({
-	Size = UDim2.new(1, -12, 0, 16),
+	Size = UDim2.new(1, -12, 0, 15),
 	Position = UDim2.fromOffset(8, 2),
 	Text = "🎚️ Fijación: 65% (Firme)",
 	Font = Enum.Font.GothamBold,
@@ -625,8 +712,8 @@ local sliderHeaderLbl = makeLabel({
 }, sliderRow)
 
 local sliderTrack = create("Frame", {
-	Size = UDim2.new(1, -16, 0, 14),
-	Position = UDim2.fromOffset(8, 22),
+	Size = UDim2.new(1, -16, 0, 13),
+	Position = UDim2.fromOffset(8, 21),
 	BackgroundColor3 = UI.BTN_BG,
 	Active = true,
 	ZIndex = 14,
@@ -694,9 +781,9 @@ end)
 setSmoothPercent(state.aimSmoothPct)
 
 local targetStatusLbl = makeLabel({
-	Size = UDim2.new(1, -16, 0, 40),
-	Position = UDim2.fromOffset(10, 152),
-	Text = "Antena rápida + cuadrito en rivales tras paredes",
+	Size = UDim2.new(1, -16, 0, 44),
+	Position = UDim2.fromOffset(10, 174),
+	Text = "Línea y cuadrito anclados al personaje",
 	TextSize = 11,
 	TextWrapped = true,
 	TextColor3 = UI.TEXT_MUTED,
@@ -799,6 +886,8 @@ tabEggBtn.Activated:Connect(function() setActiveTab("Robar Huevo") end)
 
 local function refreshAimUI()
 	local isDuels = (state.aimMode == "Duels")
+	local lineEntry = currentLineColorEntry()
+	local boxEntry = currentBoxColorEntry()
 
 	aimToggle.Text = state.aimOn and "ON" or "OFF"
 	aimToggle.BackgroundColor3 = state.aimOn and UI.ON_COLOR or UI.OFF_COLOR
@@ -818,8 +907,22 @@ local function refreshAimUI()
 	antennaBtn.Text = state.antennaOn and "📡 Antena: ON" or "📡 Antena: OFF"
 	antennaBtn.BackgroundColor3 = state.antennaOn and UI.ON_COLOR or UI.BTN_BG
 
+	lineColorBtn.Text = "📏 Línea: " .. lineEntry.name
+	lineColorBtn.BackgroundColor3 = UI.PANEL_BG
+	lineColorBtn.TextColor3 = lineEntry.color
+
+	boxColorBtn.Text = "⬜ Cuadro: " .. boxEntry.name
+	boxColorBtn.BackgroundColor3 = UI.PANEL_BG
+	boxColorBtn.TextColor3 = boxEntry.color
+
 	local modoTexto = isDuels and "Duels + Global" or "Todo Juego"
-	targetStatusLbl.Text = modoTexto .. " (" .. state.aimPart .. ") · Antena rápida + cuadrito tras muros"
+	targetStatusLbl.Text = string.format(
+		"%s (%s) · Anclados al rival · Línea: %s · Cuadro: %s",
+		modoTexto,
+		state.aimPart,
+		lineEntry.name,
+		boxEntry.name
+	)
 end
 
 aimToggle.Activated:Connect(function()
@@ -844,6 +947,16 @@ end)
 
 antennaBtn.Activated:Connect(function()
 	state.antennaOn = not state.antennaOn
+	refreshAimUI()
+end)
+
+lineColorBtn.Activated:Connect(function()
+	state.lineColorIdx = (state.lineColorIdx % #LINE_PALETTE) + 1
+	refreshAimUI()
+end)
+
+boxColorBtn.Activated:Connect(function()
+	state.boxColorIdx = (state.boxColorIdx % #BOX_PALETTE) + 1
 	refreshAimUI()
 end)
 
@@ -1247,54 +1360,25 @@ local function cleanTargetName(rawName, isPlayer)
 	return isPlayer and "Rival" or "Objetivo"
 end
 
-local function getAimPointForModel(model, leadSeconds)
-	if not model then return nil, nil, nil, nil end
+-- Ancla directa al personaje real: sigue cualquier movimiento rápido o salto tal como está
+local function getAnchoredBodyPoint(model)
+	if not model then return nil, nil end
 
 	local root = model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
 	local torso = model:FindFirstChild("UpperTorso") or model:FindFirstChild("Torso") or root
 	local head = model:FindFirstChild("Head")
 
-	local basePart = torso or head or model:FindFirstChildWhichIsA("BasePart")
-	if not basePart then return nil, nil, nil, nil end
-
-	local vel = Vector3.zero
-	if root and root:IsA("BasePart") then
-		vel = root.AssemblyLinearVelocity
-	elseif basePart:IsA("BasePart") then
-		vel = basePart.AssemblyLinearVelocity
-	end
-	if vel.Magnitude > 140 then
-		vel = vel.Unit * 140
-	end
-	local leadOffset = vel * (leadSeconds or 0)
+	local anchorPart = torso or root or head or model:FindFirstChildWhichIsA("BasePart")
+	if not anchorPart then return nil, nil end
 
 	local aimPos
 	if state.aimPart == "Cuerpo" then
-		if torso and torso:IsA("BasePart") then
-			aimPos = torso.Position + Vector3.new(0, 0.15, 0) + leadOffset
-		elseif head and head:IsA("BasePart") then
-			aimPos = head.Position - Vector3.new(0, 0.8, 0) + leadOffset
-		else
-			aimPos = basePart.Position + leadOffset
-		end
+		aimPos = (torso and torso:IsA("BasePart") and torso.Position) or anchorPart.Position
 	else
-		if head and head:IsA("BasePart") then
-			aimPos = head.Position + leadOffset
-		elseif torso and torso:IsA("BasePart") then
-			aimPos = torso.Position + Vector3.new(0, 1.0, 0) + leadOffset
-		else
-			aimPos = basePart.Position + leadOffset
-		end
+		aimPos = (head and head:IsA("BasePart") and head.Position) or anchorPart.Position
 	end
 
-	local centerY = (torso and torso:IsA("BasePart") and torso.Position.Y)
-		or (root and root:IsA("BasePart") and root.Position.Y)
-		or basePart.Position.Y
-	local topPos = (head and head:IsA("BasePart") and (head.Position + Vector3.new(0, 0.75, 0) + leadOffset))
-		or Vector3.new(aimPos.X, centerY + 2.3 + leadOffset.Y, aimPos.Z)
-	local bottomPos = Vector3.new(aimPos.X, centerY - 2.7 + leadOffset.Y, aimPos.Z)
-
-	return basePart, aimPos, topPos, bottomPos
+	return anchorPart, aimPos
 end
 
 local function isModelAlive(model)
@@ -1331,19 +1415,16 @@ local function rivalCandidates(originPos, maxDist, mode)
 		if p ~= player then
 			local c = p.Character
 			if c and c ~= player.Character and isModelAlive(c) then
-				local r = c:FindFirstChild("HumanoidRootPart") or c.PrimaryPart or c:FindFirstChildWhichIsA("BasePart")
-				local part, pos, topPos, botPos = getAimPointForModel(c, CFG.ANTENNA_VEL_LEAD)
-				if r and part and pos then
+				local anchorPart, pos = getAnchoredBodyPoint(c)
+				if anchorPart and pos then
 					local d = (pos - originPos).Magnitude
 					if d <= maxDist then
 						seenModels[c] = true
 						local entry = {
 							model = c,
-							root = r,
-							aimPart = part,
+							root = anchorPart,
+							aimPart = anchorPart,
 							aimPos = pos,
-							topPos = topPos,
-							botPos = botPos,
 							name = cleanTargetName(p.DisplayName ~= "" and p.DisplayName or p.Name, true),
 							player = p,
 							dist = d,
@@ -1362,19 +1443,16 @@ local function rivalCandidates(originPos, maxDist, mode)
 		if desc:IsA("Humanoid") and desc.Health > 0 then
 			local m = desc.Parent
 			if m and m:IsA("Model") and not seenModels[m] and m ~= player.Character then
-				local r = m:FindFirstChild("HumanoidRootPart") or m.PrimaryPart or m:FindFirstChildWhichIsA("BasePart")
-				local part, pos, topPos, botPos = getAimPointForModel(m, CFG.ANTENNA_VEL_LEAD)
-				if r and part and pos then
+				local anchorPart, pos = getAnchoredBodyPoint(m)
+				if anchorPart and pos then
 					local d = (pos - originPos).Magnitude
 					if d <= maxDist then
 						seenModels[m] = true
 						local entry = {
 							model = m,
-							root = r,
-							aimPart = part,
+							root = anchorPart,
+							aimPart = anchorPart,
 							aimPos = pos,
-							topPos = topPos,
-							botPos = botPos,
 							name = cleanTargetName(m.Name, false),
 							player = nil,
 							dist = d,
@@ -1397,7 +1475,7 @@ local function rivalCandidates(originPos, maxDist, mode)
 end
 
 --------------------------------------------------------------------
--- Rayitas 2D rápidas + Cuadrito a través de paredes + punto + metros
+-- Línea y cuadrito 100 % anclados al personaje + punto + metros
 --------------------------------------------------------------------
 local antennaLayer = create("Frame", {
 	Name = "Antenitas",
@@ -1416,15 +1494,15 @@ local function getTracer(idx)
 		Name = "EnemyBox",
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		BackgroundColor3 = UI.BOX_COLOR,
-		BackgroundTransparency = 0.88,
+		BackgroundTransparency = 0.90,
 		BorderSizePixel = 0,
 		Visible = false,
 		ZIndex = 3,
 	}, antennaLayer)
-	create("UICorner", { CornerRadius = UDim.new(0, 5) }, box)
+	create("UICorner", { CornerRadius = UDim.new(0, 4) }, box)
 	local boxStroke = create("UIStroke", {
 		Color = UI.BOX_COLOR,
-		Thickness = 1.8,
+		Thickness = 1.6,
 		Transparency = 0.05,
 		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
 	}, box)
@@ -1442,7 +1520,7 @@ local function getTracer(idx)
 
 	local dot = create("Frame", {
 		Name = "AimDot",
-		Size = UDim2.fromOffset(8, 8),
+		Size = UDim2.fromOffset(7, 7),
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		BackgroundColor3 = UI.FIRE_RED,
 		BorderSizePixel = 0,
@@ -1453,7 +1531,7 @@ local function getTracer(idx)
 
 	local tag = makeLabel({
 		Name = "DistTag",
-		Size = UDim2.fromOffset(150, 14),
+		Size = UDim2.fromOffset(160, 14),
 		AnchorPoint = Vector2.new(0.5, 1),
 		TextSize = 10,
 		Font = Enum.Font.GothamBold,
@@ -1486,9 +1564,11 @@ local function updateAntennas(cam, rivalList)
 	end
 	antennaLayer.Visible = true
 	local screenSize = cam.ViewportSize
-	local origin2D = Vector2.new(screenSize.X * 0.5, screenSize.Y * 0.85)
+	local origin2D = Vector2.new(screenSize.X * 0.5, screenSize.Y * 0.88)
 	local maxCount = math.max(#tracerPool, #rivalList)
 	local modeTag = (state.aimMode == "Duels") and "[Duel] " or "[All] "
+	local lineCol = currentLineColorEntry().color
+	local boxCol = currentBoxColorEntry().color
 
 	for i = 1, maxCount do
 		local entry = getTracer(i)
@@ -1499,37 +1579,35 @@ local function updateAntennas(cam, rivalList)
 			entry.dot.Visible = false
 			entry.tag.Visible = false
 		else
-			local scr, onScreen = cam:WorldToViewportPoint(obj.aimPos)
-			if not onScreen or scr.Z <= 0 then
+			local anchorWorld = (obj.root and obj.root.Position) or obj.aimPos
+			local anchorScr, anchorOnScreen = cam:WorldToViewportPoint(anchorWorld)
+
+			if not anchorOnScreen or anchorScr.Z <= 0.1 then
 				entry.box.Visible = false
 				entry.line.Visible = false
 				entry.dot.Visible = false
 				entry.tag.Visible = false
 			else
-				local target2D = Vector2.new(scr.X, scr.Y)
-				local delta = target2D - origin2D
-				local distPx = delta.Magnitude
-				local lineCol = (state.aimMode == "Duels") and UI.DUELS_C or UI.ANTENNA_C
-
-				local topScr = cam:WorldToViewportPoint(obj.topPos or (obj.aimPos + Vector3.new(0, 2.2, 0)))
-				local botScr = cam:WorldToViewportPoint(obj.botPos or (obj.aimPos - Vector3.new(0, 2.6, 0)))
-				local rawH = math.abs(botScr.Y - topScr.Y)
-				local boxH = math.clamp(rawH > 6 and rawH or (2200 / math.max(4, scr.Z)), 22, 240)
-				local boxW = math.clamp(boxH * 0.62, 16, 170)
-				local boxCenterY = (rawH > 6 and topScr.Z > 0 and botScr.Z > 0)
-					and ((topScr.Y + botScr.Y) * 0.5)
-					or target2D.Y
+				-- Punto 2D exacto anclado al personaje real en este cuadro
+				local anchored2D = Vector2.new(anchorScr.X, anchorScr.Y)
+				local boxSize = math.clamp(1900 / math.max(5, anchorScr.Z), 18, 170)
+				local boxW = boxSize * 0.62
+				local boxH = boxSize
 
 				entry.box.Visible = true
 				entry.box.Size = UDim2.fromOffset(boxW, boxH)
-				entry.box.Position = UDim2.fromOffset(target2D.X, boxCenterY)
-				entry.box.BackgroundColor3 = UI.BOX_COLOR
-				entry.boxStroke.Color = UI.BOX_COLOR
+				entry.box.Position = UDim2.fromOffset(anchored2D.X, anchored2D.Y)
+				entry.box.BackgroundColor3 = boxCol
+				entry.boxStroke.Color = boxCol
 
 				entry.dot.Visible = true
-				entry.dot.Position = UDim2.fromOffset(target2D.X, target2D.Y)
+				entry.dot.Position = UDim2.fromOffset(anchored2D.X, anchored2D.Y)
 				entry.dot.BackgroundColor3 = UI.FIRE_RED
-				entry.dot.Size = UDim2.fromOffset(8, 8)
+				entry.dot.Size = UDim2.fromOffset(7, 7)
+
+				-- Línea anclada al mismo punto del personaje en pantalla
+				local delta = anchored2D - origin2D
+				local distPx = delta.Magnitude
 
 				if distPx < 4 then
 					entry.line.Visible = false
@@ -1537,14 +1615,14 @@ local function updateAntennas(cam, rivalList)
 					entry.line.Visible = true
 					entry.line.BackgroundColor3 = lineCol
 					entry.line.Size = UDim2.fromOffset(distPx, 2)
-					entry.line.Position = UDim2.fromOffset((origin2D.X + target2D.X) * 0.5, (origin2D.Y + target2D.Y) * 0.5)
+					entry.line.Position = UDim2.fromOffset((origin2D.X + anchored2D.X) * 0.5, (origin2D.Y + anchored2D.Y) * 0.5)
 					entry.line.Rotation = math.deg(math.atan2(delta.Y, delta.X))
 				end
 
-				local topEdgeY = boxCenterY - (boxH * 0.5) - 3
+				local topEdgeY = anchored2D.Y - (boxH * 0.5) - 3
 				entry.tag.Visible = true
-				entry.tag.TextColor3 = UI.BOX_COLOR
-				entry.tag.Position = UDim2.fromOffset(target2D.X, math.max(16, topEdgeY))
+				entry.tag.TextColor3 = boxCol
+				entry.tag.Position = UDim2.fromOffset(anchored2D.X, math.max(16, topEdgeY))
 				entry.tag.Text = modeTag .. obj.name .. " " .. math.floor(obj.dist) .. "m"
 			end
 		end
@@ -1710,22 +1788,39 @@ local function lockExpired()
 	passBox.Text = ""
 	passBox.TextEditable = false
 	passMsgLbl.TextColor3 = UI.FIRE_RED
-	passMsgLbl.Text = "⛔ Pasó 1 día. Script bloqueado."
+	passMsgLbl.Text = "⛔ Pasaron 24h desde tu 1ra activación."
 	passBtn.Text = "🔒 Bloqueado"
 	passBtn.BackgroundColor3 = UI.OFF_COLOR
 	passBtn.TextColor3 = UI.TEXT_MAIN
 end
 
+local function updateTimerDisplay()
+	local exp = getExpiresAt()
+	if not exp then
+		passTimerPill.Text = "⏳ 24h 00m 00s"
+		return
+	end
+	local rem = math.max(0, exp - nowUnix())
+	passTimerPill.Text = "⏳ " .. formatRemaining(rem)
+	if rem <= 3600 then
+		passTimerPill.TextColor3 = UI.DUELS_C
+	else
+		passTimerPill.TextColor3 = UI.ON_COLOR
+	end
+	passTimerPill.BackgroundColor3 = UI.BTN_BG
+end
+
 local function openMenu()
+	if not state.firstActivatedAt then
+		state.firstActivatedAt = nowUnix()
+		saveActivationTime(state.firstActivatedAt)
+	end
 	state.unlocked = true
 	state.expired = false
 	passCard.Visible = false
 	bubble.Visible = false
 	main.Visible = true
-	local rem = math.max(0, getExpiresAt() - os.time())
-	passTimerPill.Text = "⏳ " .. formatRemaining(rem)
-	passTimerPill.BackgroundColor3 = UI.BTN_BG
-	passTimerPill.TextColor3 = UI.ON_COLOR
+	updateTimerDisplay()
 end
 
 local function checkPassword()
@@ -1752,20 +1847,25 @@ passBox.FocusLost:Connect(function(enterPressed)
 	end
 end)
 
-if isExpiredNow() then
-	lockExpired()
+if state.firstActivatedAt then
+	if isExpiredNow() then
+		lockExpired()
+	else
+		openMenu()
+	end
 end
 
 task.spawn(function()
 	while true do
-		task.wait(1)
-		if isExpiredNow() then
-			if not state.expired then
-				lockExpired()
+		task.wait(0.5)
+		if state.firstActivatedAt then
+			if isExpiredNow() then
+				if not state.expired then
+					lockExpired()
+				end
+			elseif state.unlocked then
+				updateTimerDisplay()
 			end
-		elseif state.unlocked then
-			local rem = math.max(0, getExpiresAt() - os.time())
-			passTimerPill.Text = "⏳ " .. formatRemaining(rem)
 		end
 	end
 end)
