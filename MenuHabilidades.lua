@@ -1,4 +1,4 @@
--- MenuHabilidades.lua (Completo: Antenita Rápida + Cuadrito 2D + Contraseña 24h + Cuerpo Visible)
+-- MenuHabilidades.lua (Completo: Contraseña RODSER-NUEVA-24H + 24h desde carga + Antena Rápida + Cuadrito 2D)
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
@@ -14,7 +14,7 @@ pcall(function()
 end)
 
 --------------------------------------------------------------------
--- Configuración y paleta
+-- Configuración y paleta (Contraseña + 24h desde que se ejecuta)
 --------------------------------------------------------------------
 local CFG = {
 	DEFAULT_SPEED = 16,
@@ -22,7 +22,7 @@ local CFG = {
 	AIM_MAX_DISTANCE_ALL = 350,
 	AIM_MAX_DISTANCE_DUELS = 380,
 	ANTENNA_MAX_DISTANCE = 260,
-	ANTENNA_VEL_LEAD = 0.085, -- Pequeño adelanto en movimientos rápidos o saltos altos
+	ANTENNA_VEL_LEAD = 0.085,
 	AIM_CAPTURE_RADIUS_PX = 280,
 	AIM_SMOOTH_MIN = 0.45,
 	AIM_SMOOTH_MAX = 0.98,
@@ -31,9 +31,9 @@ local CFG = {
 	REQUIRE_VISIBLE_FOR_AIM = true,
 	BIND_RENDER = "MenuHabilidades_RenderLoop",
 	BIND_HEARTBEAT = "MenuHabilidades_HeartbeatAim",
-	-- Contraseña y ventana de 24h a partir de esta actualización
-	PASSWORD = "RODSER-24H",
-	CREATED_AT = 1765698900,
+	-- Contraseña vigente y 24h a partir de la ejecución de esta actualización
+	PASSWORD = "RODSER-NUEVA-24H",
+	CREATED_AT = os.time(),
 	VALID_SECONDS = 86400,
 }
 
@@ -43,7 +43,7 @@ local UI = {
 	BTN_BG     = Color3.fromRGB(38, 44, 66),
 	ACCENT     = Color3.fromRGB(0, 210, 255),
 	DUELS_C    = Color3.fromRGB(255, 145, 45),
-	BOX_COLOR  = Color3.fromRGB(255, 65, 220), -- Color peculiar para el cuadrito de enemigos
+	BOX_COLOR  = Color3.fromRGB(255, 65, 220),
 	ON_COLOR   = Color3.fromRGB(0, 195, 115),
 	OFF_COLOR  = Color3.fromRGB(165, 52, 65),
 	FIRE_RED   = Color3.fromRGB(245, 58, 72),
@@ -272,7 +272,7 @@ makeLabel({
 makeLabel({
 	Size = UDim2.new(1, -24, 0, 28),
 	Position = UDim2.fromOffset(12, 36),
-	Text = "Válida por 24h desde esta actualización. Luego se bloquea.",
+	Text = "Válida por 24h desde que se carga. Luego se bloquea.",
 	TextSize = 11,
 	TextColor3 = UI.TEXT_MUTED,
 	TextWrapped = true,
@@ -286,6 +286,7 @@ local passBox = create("TextBox", {
 	PlaceholderText = "Escribe la contraseña...",
 	PlaceholderColor3 = UI.TEXT_MUTED,
 	ClearTextOnFocus = false,
+	TextEditable = true,
 	Text = "",
 	Font = Enum.Font.GothamBold,
 	TextSize = 14,
@@ -1262,7 +1263,6 @@ local function getAimPointForModel(model, leadSeconds)
 	elseif basePart:IsA("BasePart") then
 		vel = basePart.AssemblyLinearVelocity
 	end
-	-- Evita que la predicción se dispare si hay velocidades anómalas
 	if vel.Magnitude > 140 then
 		vel = vel.Unit * 140
 	end
@@ -1287,7 +1287,6 @@ local function getAimPointForModel(model, leadSeconds)
 		end
 	end
 
-	-- Puntos superior e inferior para dimensionar el cuadrito alrededor del personaje
 	local centerY = (torso and torso:IsA("BasePart") and torso.Position.Y)
 		or (root and root:IsA("BasePart") and root.Position.Y)
 		or basePart.Position.Y
@@ -1500,7 +1499,6 @@ local function updateAntennas(cam, rivalList)
 			entry.dot.Visible = false
 			entry.tag.Visible = false
 		else
-			-- Se dibuja aunque esté detrás de paredes (no se filtra por Raycast)
 			local scr, onScreen = cam:WorldToViewportPoint(obj.aimPos)
 			if not onScreen or scr.Z <= 0 then
 				entry.box.Visible = false
@@ -1513,7 +1511,6 @@ local function updateAntennas(cam, rivalList)
 				local distPx = delta.Magnitude
 				local lineCol = (state.aimMode == "Duels") and UI.DUELS_C or UI.ANTENNA_C
 
-				-- Cuadrito alrededor del enemigo usando cabeza y pies
 				local topScr = cam:WorldToViewportPoint(obj.topPos or (obj.aimPos + Vector3.new(0, 2.2, 0)))
 				local botScr = cam:WorldToViewportPoint(obj.botPos or (obj.aimPos - Vector3.new(0, 2.6, 0)))
 				local rawH = math.abs(botScr.Y - topScr.Y)
