@@ -1,7 +1,7 @@
--- MenuHabilidades.lua (Duels · Duelo de Asesinos · Pegar al acercar circulito + Despegar al mover pantalla)
--- * Al mover la pantalla y acercar el circulito al enemigo, se pega suavemente (Cabeza o Cuerpo)
--- * Al mover la pantalla hacia otro lado, se despega sin necesidad de botones
--- * Holograma 3D visible a través de paredes con color y distancia en metros
+-- MenuHabilidades.lua (Duels · Rayitas 2D + Circulito pegar/despegar)
+-- * Vuelve a las rayitas / marcadores 2D con metros (sin holograma 3D)
+-- * Se pega al acercar el circulito y se suelta al mover la pantalla sin botones
+-- * Mantiene ventana ancha con 3 casillas superiores: [Movimiento] [Autoapuntado] [Robar Huevo]
 
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
@@ -25,10 +25,10 @@ local CFG = {
 	DEFAULT_JUMP = 50,
 	AIM_MAX_DISTANCE_ALL = 320,
 	AIM_MAX_DISTANCE_DUELS = 360,
-	ANTENNA_MAX_DISTANCE = 220,
+	ANTENNA_MAX_DISTANCE = 180,
 	AIM_CAPTURE_RADIUS_PX = 135, -- Distancia en píxeles desde el circulito central para enganchar al rival
 	AIM_STICK_STRENGTH = 0.32,   -- Suavidad al pegarse al rival
-	PAN_DRAG_THRESHOLD = 14,     -- Píxeles de arrastre en un frame/toque para despegar la mira hacia otro lado
+	PAN_DRAG_THRESHOLD = 14,     -- Píxeles de arrastre para despegar la mira hacia otro lado
 	PAN_COOLDOWN_SECONDS = 0.18, -- Breve pausa tras deslizar fuerte para no jalarte de regreso
 	BIND_NAME = "MenuHabilidades_RenderLoop",
 }
@@ -41,8 +41,8 @@ local UI = {
 	DUELS_C    = Color3.fromRGB(255, 145, 45),
 	ON_COLOR   = Color3.fromRGB(0, 195, 115),
 	OFF_COLOR  = Color3.fromRGB(165, 52, 65),
-	HOLO_ALL   = Color3.fromRGB(0, 225, 255),
-	HOLO_DUELS = Color3.fromRGB(255, 130, 35),
+	FIRE_RED   = Color3.fromRGB(245, 58, 72),
+	ANTENNA_C  = Color3.fromRGB(255, 195, 45),
 	TEXT_MAIN  = Color3.fromRGB(245, 248, 255),
 	TEXT_MUTED = Color3.fromRGB(170, 180, 205),
 }
@@ -392,7 +392,7 @@ createStatCard(1, "🏃 Velocidad de correr", "speed", "speedOn", 6,  0, 500)
 createStatCard(2, "🦘 Velocidad de saltar", "jump",  "jumpOn",  20, 0, 600)
 
 --------------------------------------------------------------------
--- 2. INTERFAZ AUTOAPUNTADO (Pegar circulito + Despegar al mover)
+-- 2. INTERFAZ AUTOAPUNTADO (Rayitas 2D + Circulito pegar/despegar)
 --------------------------------------------------------------------
 local panelAim = create("ScrollingFrame", {
 	Name = "PanelAutoapuntado",
@@ -423,7 +423,7 @@ addStroke(aimCard, UI.BTN_BG, 1)
 makeLabel({
 	Size = UDim2.new(1, -90, 0, 22),
 	Position = UDim2.fromOffset(10, 6),
-	Text = "🎯 Circulito Pegado y Holograma",
+	Text = "🎯 Circulito y Rayitas · Duels",
 	Font = Enum.Font.GothamBold,
 	TextSize = 13,
 }, aimCard)
@@ -466,7 +466,7 @@ local antennaBtn = makeButton({
 local targetStatusLbl = makeLabel({
 	Size = UDim2.new(1, -16, 0, 38),
 	Position = UDim2.fromOffset(10, 102),
-	Text = "Acércalo al rival para pegar · Mueve pantalla para despegar",
+	Text = "Se pega al acercar circulito · Despega al mover pantalla",
 	TextSize = 11,
 	TextWrapped = true,
 	TextColor3 = UI.TEXT_MUTED,
@@ -577,16 +577,16 @@ local function refreshAimUI()
 	partBtn.BackgroundColor3 = state.aimPart == "Cabeza" and UI.BTN_BG or UI.ACCENT
 	partBtn.TextColor3 = state.aimPart == "Cabeza" and UI.TEXT_MAIN or UI.PANEL_BG
 
-	antennaBtn.Text = state.antennaOn and "✨ Holo: ON" or "✨ Holo: OFF"
+	antennaBtn.Text = state.antennaOn and "📡 Antena: ON" or "📡 Antena: OFF"
 	antennaBtn.BackgroundColor3 = state.antennaOn and UI.ON_COLOR or UI.BTN_BG
 
 	local modoTexto = isDuels and "Duels" or "Todo Juego"
 	if state.aimOn then
 		targetStatusLbl.Text = modoTexto .. " (" .. state.aimPart .. ") · Se pega al acercar · Despega al mover"
 	elseif state.antennaOn then
-		targetStatusLbl.Text = modoTexto .. " · Holograma ON con metros"
+		targetStatusLbl.Text = modoTexto .. " · Rayitas ON con metros"
 	else
-		targetStatusLbl.Text = modoTexto .. " · Activa Aim ON o Holo ON"
+		targetStatusLbl.Text = modoTexto .. " · Activa Aim ON o Antena ON"
 	end
 end
 
@@ -1115,97 +1115,110 @@ local function rivalCandidates(originPos, maxDist, mode)
 end
 
 --------------------------------------------------------------------
--- Holograma 3D visible a través de paredes + etiqueta con metros
+-- Rayitas 2D + punto + metros (sin holograma 3D)
 --------------------------------------------------------------------
-local activeHolos = {}
+local antennaLayer = create("Frame", {
+	Name = "Antenitas",
+	Size = UDim2.fromScale(1, 1),
+	BackgroundTransparency = 1,
+	Visible = false,
+	ZIndex = 2,
+}, gui)
 
-local function destroyHoloForModel(model)
-	local entry = activeHolos[model]
-	if not entry then return end
-	pcall(function() entry.highlight:Destroy() end)
-	pcall(function() entry.billboard:Destroy() end)
-	activeHolos[model] = nil
-end
-
-local function clearAllHolos()
-	for model, _ in pairs(activeHolos) do
-		destroyHoloForModel(model)
-	end
-end
-
-local function getOrCreateHolo(model, anchorPart)
-	local entry = activeHolos[model]
-	if entry and entry.highlight and entry.highlight.Parent and entry.billboard and entry.billboard.Parent then
-		entry.billboard.Adornee = anchorPart
-		return entry
-	end
-	destroyHoloForModel(model)
-
-	local hl = Instance.new("Highlight")
-	hl.Name = "HoloSilueta_Menu"
-	hl.Adornee = model
-	hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-	hl.FillTransparency = 0.35
-	hl.OutlineTransparency = 0
-	hl.Parent = model
-
-	local bb = Instance.new("BillboardGui")
-	bb.Name = "HoloMetros_Menu"
-	bb.Adornee = anchorPart
-	bb.Size = UDim2.fromOffset(150, 26)
-	bb.StudsOffset = Vector3.new(0, 2.8, 0)
-	bb.AlwaysOnTop = true
-	bb.MaxDistance = 400
-	bb.Parent = playerGui
-
-	local lbl = create("TextLabel", {
-		Size = UDim2.fromScale(1, 1),
-		BackgroundColor3 = UI.PANEL_BG,
+local tracerPool = {}
+local function getTracer(idx)
+	local entry = tracerPool[idx]
+	if entry then return entry end
+	local line = create("Frame", {
+		Size = UDim2.fromOffset(2, 2),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		BackgroundColor3 = UI.ANTENNA_C,
+		BorderSizePixel = 0,
 		BackgroundTransparency = 0.2,
+		Visible = false,
+	}, antennaLayer)
+	local dot = create("Frame", {
+		Size = UDim2.fromOffset(8, 8),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		BackgroundColor3 = UI.FIRE_RED,
+		BorderSizePixel = 0,
+		Visible = false,
+	}, antennaLayer)
+	addCorner(dot, UDim.new(1, 0))
+	local tag = makeLabel({
+		Size = UDim2.fromOffset(142, 14),
+		AnchorPoint = Vector2.new(0.5, 1),
+		TextSize = 10,
 		Font = Enum.Font.GothamBold,
-		TextSize = 12,
-		TextColor3 = UI.TEXT_MAIN,
-		TextStrokeTransparency = 0.3,
+		TextColor3 = UI.ANTENNA_C,
 		TextXAlignment = Enum.TextXAlignment.Center,
-	}, bb)
-	addCorner(lbl, UDim.new(0, 6))
-	local stroke = addStroke(lbl, UI.HOLO_DUELS, 1.5)
-
-	entry = {
-		highlight = hl,
-		billboard = bb,
-		textLabel = lbl,
-		stroke = stroke,
-	}
-	activeHolos[model] = entry
+		TextStrokeTransparency = 0.3,
+		Visible = false,
+	}, antennaLayer)
+	entry = { line = line, dot = dot, tag = tag }
+	tracerPool[idx] = entry
 	return entry
 end
 
-local function updateHolograms(rivalList)
-	if not state.antennaOn then
-		clearAllHolos()
+local function hideAllTracers()
+	antennaLayer.Visible = false
+	for _, entry in ipairs(tracerPool) do
+		entry.line.Visible = false
+		entry.dot.Visible = false
+		entry.tag.Visible = false
+	end
+end
+
+local function updateAntennas(cam, rivalList)
+	if not state.antennaOn or not cam then
+		hideAllTracers()
 		return
 	end
+	antennaLayer.Visible = true
+	local screenSize = cam.ViewportSize
+	local origin2D = Vector2.new(screenSize.X * 0.5, screenSize.Y * 0.85)
+	local maxCount = math.max(#tracerPool, #rivalList)
+	local modeTag = (state.aimMode == "Duels") and "[Duel] " or "[All] "
 
-	local keepModels = {}
-	local holoColor = (state.aimMode == "Duels") and UI.HOLO_DUELS or UI.HOLO_ALL
+	for i = 1, maxCount do
+		local entry = getTracer(i)
+		local obj = rivalList[i]
+		if not obj then
+			entry.line.Visible = false
+			entry.dot.Visible = false
+			entry.tag.Visible = false
+		else
+			local scr, onScreen = cam:WorldToViewportPoint(obj.aimPos)
+			if not onScreen or scr.Z <= 0 then
+				entry.line.Visible = false
+				entry.dot.Visible = false
+				entry.tag.Visible = false
+			else
+				local target2D = Vector2.new(scr.X, scr.Y)
+				local delta = target2D - origin2D
+				local distPx = delta.Magnitude
+				local col = (state.aimMode == "Duels") and UI.DUELS_C or UI.ANTENNA_C
 
-	for _, obj in ipairs(rivalList) do
-		keepModels[obj.model] = true
-		local anchor = obj.model:FindFirstChild("Head") or obj.root
-		local entry = getOrCreateHolo(obj.model, anchor)
-		local meters = math.max(1, math.floor(obj.dist + 0.5))
+				entry.dot.Visible = true
+				entry.dot.Position = UDim2.fromOffset(target2D.X, target2D.Y)
+				entry.dot.BackgroundColor3 = col
+				entry.dot.Size = UDim2.fromOffset(8, 8)
 
-		entry.highlight.FillColor = holoColor
-		entry.highlight.OutlineColor = Color3.new(1, 1, 1)
-		entry.stroke.Color = holoColor
-		entry.textLabel.TextColor3 = holoColor
-		entry.textLabel.Text = string.format("%s · %dm", obj.name, meters)
-	end
+				if distPx < 4 then
+					entry.line.Visible = false
+				else
+					entry.line.Visible = true
+					entry.line.BackgroundColor3 = col
+					entry.line.Size = UDim2.fromOffset(distPx, 1.8)
+					entry.line.Position = UDim2.fromOffset((origin2D.X + target2D.X) * 0.5, (origin2D.Y + target2D.Y) * 0.5)
+					entry.line.Rotation = math.deg(math.atan2(delta.Y, delta.X))
+				end
 
-	for model, _ in pairs(activeHolos) do
-		if not keepModels[model] or not model.Parent then
-			destroyHoloForModel(model)
+				entry.tag.Visible = true
+				entry.tag.TextColor3 = col
+				entry.tag.Position = UDim2.fromOffset(target2D.X, math.max(16, target2D.Y - 10))
+				entry.tag.Text = modeTag .. obj.name .. " " .. math.floor(obj.dist) .. "m"
+			end
 		end
 	end
 end
@@ -1214,7 +1227,7 @@ end
 -- Pegar al acercar el circulito + Despegar al mover la pantalla
 --------------------------------------------------------------------
 local panCooldownUntil = 0
-local lastTouchPos = {} -- [InputObject] = Vector2
+local lastTouchPos = {}
 
 local function isPointInsideGui(pos2D, guiObj)
 	if not guiObj or not guiObj.Visible then return false end
@@ -1304,7 +1317,7 @@ local function updateLoop()
 	local root = rootPart()
 	local cam = workspace.CurrentCamera
 	if not root or not cam then
-		clearAllHolos()
+		hideAllTracers()
 		return
 	end
 
@@ -1316,15 +1329,15 @@ local function updateLoop()
 	local candidates = rivalCandidates(originPos, maxDist, state.aimMode)
 
 	if state.antennaOn then
-		local holoList = {}
+		local tracerList = {}
 		for _, c in ipairs(candidates) do
 			if c.dist <= CFG.ANTENNA_MAX_DISTANCE then
-				table.insert(holoList, c)
+				table.insert(tracerList, c)
 			end
 		end
-		updateHolograms(holoList)
+		updateAntennas(cam, tracerList)
 	else
-		clearAllHolos()
+		hideAllTracers()
 	end
 
 	if state.aimOn then
