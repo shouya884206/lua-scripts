@@ -1,4 +1,4 @@
--- MenuHabilidades.lua (Completo: Ventana táctil deslizable + Minimizar/Burbuja + Cuerpo Visible + Rayitas 2D)
+-- MenuHabilidades.lua (Completo: Arrastre fluido + Minimizar instantáneo + Cuerpo Visible + Rayitas 2D)
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
@@ -1463,7 +1463,7 @@ local function applyAimToCamera(cam)
 end
 
 --------------------------------------------------------------------
--- Burbuja, minimizar y arrastre táctil continuo en fotograma
+-- Burbuja, minimizar al instante y arrastre táctil fluido
 --------------------------------------------------------------------
 bubble = makeButton({
 	Name = "Burbuja",
@@ -1480,43 +1480,22 @@ bubble = makeButton({
 create("UICorner", { CornerRadius = UDim.new(1, 0) }, bubble)
 addStroke(bubble, UI.ACCENT, 2)
 
-local activeDragTarget = nil -- "menu" | "bubble" | nil
-local dragPointerPos = nil
+local draggingMenu = false
+local draggingBubble = false
+local dragStartPos = nil
 local dragFrameOffset = nil
-local dragMoved = false
+local didDrag = false
 
-local function getPointer2D(input)
-	if input and input.Position then
-		return Vector2.new(input.Position.X, input.Position.Y)
-	end
-	local m = UIS:GetMouseLocation()
-	return Vector2.new(m.X, m.Y)
+local function getPos2D(input)
+	return Vector2.new(input.Position.X, input.Position.Y)
 end
-
-local function beginDrag(kind, frameObj, input)
-	local pt = getPointer2D(input)
-	activeDragTarget = kind
-	dragPointerPos = pt
-	dragFrameOffset = frameObj.AbsolutePosition - pt
-	dragMoved = false
-end
-
-header.InputBegan:Connect(function(input)
-	if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
-		local pt = getPointer2D(input)
-		if isPointInsideGui(pt, minBtn) then return end
-		beginDrag("menu", main, input)
-	end
-end)
-
-bubble.InputBegan:Connect(function(input)
-	if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
-		beginDrag("bubble", bubble, input)
-	end
-end)
 
 local function minimizeMenu()
-	if dragMoved then return end
+	draggingMenu = false
+	draggingBubble = false
+	dragStartPos = nil
+	dragFrameOffset = nil
+	didDrag = false
 	local bx, by = clampFramePos(bubble, main.AbsolutePosition.X, main.AbsolutePosition.Y)
 	bubble.Position = UDim2.fromOffset(bx, by)
 	main.Visible = false
@@ -1524,34 +1503,81 @@ local function minimizeMenu()
 end
 
 local function restoreFromBubble()
-	if dragMoved then return end
+	draggingMenu = false
+	draggingBubble = false
+	dragStartPos = nil
+	dragFrameOffset = nil
+	didDrag = false
 	local mx, my = clampFramePos(main, bubble.AbsolutePosition.X, bubble.AbsolutePosition.Y)
 	main.Position = UDim2.fromOffset(mx, my)
 	bubble.Visible = false
 	main.Visible = true
 end
 
-minBtn.MouseButton1Click:Connect(minimizeMenu)
-minBtn.TouchTap:Connect(minimizeMenu)
-minBtn.Activated:Connect(minimizeMenu)
+header.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+		local pt = getPos2D(input)
+		if isPointInsideGui(pt, minBtn) then return end
+		draggingMenu = true
+		draggingBubble = false
+		dragStartPos = pt
+		dragFrameOffset = main.AbsolutePosition - pt
+		didDrag = false
+	end
+end)
 
-bubble.MouseButton1Click:Connect(restoreFromBubble)
-bubble.TouchTap:Connect(restoreFromBubble)
-bubble.Activated:Connect(restoreFromBubble)
+bubble.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+		local pt = getPos2D(input)
+		draggingBubble = true
+		draggingMenu = false
+		dragStartPos = pt
+		dragFrameOffset = bubble.AbsolutePosition - pt
+		didDrag = false
+	end
+end)
+
+minBtn.MouseButton1Click:Connect(function()
+	if not didDrag then minimizeMenu() end
+end)
+minBtn.Activated:Connect(function()
+	if not didDrag then minimizeMenu() end
+end)
+
+bubble.MouseButton1Click:Connect(function()
+	if not didDrag then restoreFromBubble() end
+end)
+bubble.Activated:Connect(function()
+	if not didDrag then restoreFromBubble() end
+end)
 
 UIS.InputChanged:Connect(function(input)
-	local pos2D = getPointer2D(input)
+	local pos2D = getPos2D(input)
 
 	if isDraggingSlider and (input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseMovement) then
 		updateSliderFromX(pos2D.X)
 		return
 	end
 
-	if activeDragTarget and (input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseMovement) then
-		if dragPointerPos and (pos2D - dragPointerPos).Magnitude > 8 then
-			dragMoved = true
+	if draggingMenu and main.Visible and (input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseMovement) then
+		if dragStartPos and (pos2D - dragStartPos).Magnitude > 16 then
+			didDrag = true
 		end
-		dragPointerPos = pos2D
+		if dragFrameOffset then
+			local nx, ny = clampFramePos(main, pos2D.X + dragFrameOffset.X, pos2D.Y + dragFrameOffset.Y)
+			main.Position = UDim2.fromOffset(nx, ny)
+		end
+		return
+	end
+
+	if draggingBubble and bubble.Visible and (input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseMovement) then
+		if dragStartPos and (pos2D - dragStartPos).Magnitude > 16 then
+			didDrag = true
+		end
+		if dragFrameOffset then
+			local nx, ny = clampFramePos(bubble, pos2D.X + dragFrameOffset.X, pos2D.Y + dragFrameOffset.Y)
+			bubble.Position = UDim2.fromOffset(nx, ny)
+		end
 		return
 	end
 
@@ -1571,7 +1597,7 @@ end)
 
 UIS.InputBegan:Connect(function(input)
 	if input.UserInputType == Enum.UserInputType.Touch then
-		local pos2D = getPointer2D(input)
+		local pos2D = getPos2D(input)
 		if isTouchOnMenu(pos2D) then return end
 		lastTouchPos[input] = pos2D
 	end
@@ -1579,10 +1605,14 @@ end)
 
 UIS.InputEnded:Connect(function(input)
 	if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
-		activeDragTarget = nil
-		dragPointerPos = nil
+		draggingMenu = false
+		draggingBubble = false
+		dragStartPos = nil
 		dragFrameOffset = nil
 		isDraggingSlider = false
+		task.defer(function()
+			didDrag = false
+		end)
 	end
 	if input.UserInputType == Enum.UserInputType.Touch then
 		lastTouchPos[input] = nil
@@ -1590,16 +1620,6 @@ UIS.InputEnded:Connect(function(input)
 end)
 
 local function updateRenderLoop()
-	if activeDragTarget and dragPointerPos and dragFrameOffset then
-		if activeDragTarget == "menu" and main.Visible then
-			local nx, ny = clampFramePos(main, dragPointerPos.X + dragFrameOffset.X, dragPointerPos.Y + dragFrameOffset.Y)
-			main.Position = UDim2.fromOffset(nx, ny)
-		elseif activeDragTarget == "bubble" and bubble.Visible then
-			local nx, ny = clampFramePos(bubble, dragPointerPos.X + dragFrameOffset.X, dragPointerPos.Y + dragFrameOffset.Y)
-			bubble.Position = UDim2.fromOffset(nx, ny)
-		end
-	end
-
 	local root = rootPart()
 	local cam = workspace.CurrentCamera
 	if not root or not cam then
