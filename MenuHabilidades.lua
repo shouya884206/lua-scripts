@@ -1,7 +1,7 @@
--- MenuHabilidades.lua (Duels · Rayitas 2D + Circulito pegar/despegar)
--- * Vuelve a las rayitas / marcadores 2D con metros (sin holograma 3D)
--- * Se pega al acercar el circulito y se suelta al mover la pantalla sin botones
--- * Mantiene ventana ancha con 3 casillas superiores: [Movimiento] [Autoapuntado] [Robar Huevo]
+-- MenuHabilidades.lua (Duels + Todo Juego combinados · Rayitas 2D + Circulito con barrita)
+-- * Combina criterio de Duels (evitar equipo/color) con respaldo global de Todo Juego si hace falta
+-- * Autoapuntado y Antena funcionan al mismo tiempo sin apagarse entre sí
+-- * Circulito con barrita izquierda/derecha de fijación + despegue al mover la pantalla
 
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
@@ -26,10 +26,11 @@ local CFG = {
 	AIM_MAX_DISTANCE_ALL = 320,
 	AIM_MAX_DISTANCE_DUELS = 360,
 	ANTENNA_MAX_DISTANCE = 180,
-	AIM_CAPTURE_RADIUS_PX = 135, -- Distancia en píxeles desde el circulito central para enganchar al rival
-	AIM_STICK_STRENGTH = 0.32,   -- Suavidad al pegarse al rival
-	PAN_DRAG_THRESHOLD = 14,     -- Píxeles de arrastre para despegar la mira hacia otro lado
-	PAN_COOLDOWN_SECONDS = 0.18, -- Breve pausa tras deslizar fuerte para no jalarte de regreso
+	AIM_CAPTURE_RADIUS_PX = 140,
+	AIM_SMOOTH_MIN = 0.10,
+	AIM_SMOOTH_MAX = 0.85,
+	PAN_DRAG_THRESHOLD = 13,
+	PAN_COOLDOWN_SECONDS = 0.18,
 	BIND_NAME = "MenuHabilidades_RenderLoop",
 }
 
@@ -54,6 +55,7 @@ local state = {
 	aimOn   = false,
 	aimMode = "Duels", -- "Todo Juego" | "Duels"
 	aimPart = "Cuerpo", -- "Cabeza" | "Cuerpo"
+	aimSmoothPct = 35,
 	antennaOn = false,
 	homeCFrame = nil,
 	selectedEggObj = nil,
@@ -204,7 +206,7 @@ local gui = create("ScreenGui", {
 local screenW = gui.AbsoluteSize.X
 local screenH = gui.AbsoluteSize.Y
 local panelW = math.clamp(math.floor(screenW * 0.56), 390, 480)
-local panelH = math.clamp(math.floor(screenH * 0.78), 270, 410)
+local panelH = math.clamp(math.floor(screenH * 0.82), 290, 430)
 local startX = math.clamp(math.floor((screenW - panelW) * 0.5), 12, math.max(12, screenW - panelW - 12))
 
 local main = create("Frame", {
@@ -392,7 +394,7 @@ createStatCard(1, "🏃 Velocidad de correr", "speed", "speedOn", 6,  0, 500)
 createStatCard(2, "🦘 Velocidad de saltar", "jump",  "jumpOn",  20, 0, 600)
 
 --------------------------------------------------------------------
--- 2. INTERFAZ AUTOAPUNTADO (Rayitas 2D + Circulito pegar/despegar)
+-- 2. INTERFAZ AUTOAPUNTADO (Duels + Todo Juego + Rayitas 2D)
 --------------------------------------------------------------------
 local panelAim = create("ScrollingFrame", {
 	Name = "PanelAutoapuntado",
@@ -413,7 +415,7 @@ create("UIListLayout", {
 }, panelAim)
 
 local aimCard = create("Frame", {
-	Size = UDim2.new(1, -4, 0, 148),
+	Size = UDim2.new(1, -4, 0, 198),
 	BackgroundColor3 = UI.CARD_BG,
 	LayoutOrder = 1,
 }, panelAim)
@@ -423,7 +425,7 @@ addStroke(aimCard, UI.BTN_BG, 1)
 makeLabel({
 	Size = UDim2.new(1, -90, 0, 22),
 	Position = UDim2.fromOffset(10, 6),
-	Text = "🎯 Circulito y Rayitas · Duels",
+	Text = "🎯 Circulito y Rayitas · Duels + Global",
 	Font = Enum.Font.GothamBold,
 	TextSize = 13,
 }, aimCard)
@@ -446,7 +448,7 @@ local modeDuelsBtn = makeButton({
 	Size = UDim2.new(0.5, -11, 0, 28),
 	AnchorPoint = Vector2.new(1, 0),
 	Position = UDim2.new(1, -8, 0, 33),
-	Text = "⚔️ Duels",
+	Text = "⚔️ Duels + Global",
 	TextSize = 11,
 }, aimCard)
 
@@ -463,10 +465,105 @@ local antennaBtn = makeButton({
 	TextSize = 11,
 }, aimCard)
 
+local sliderRow = create("Frame", {
+	Size = UDim2.new(1, -16, 0, 44),
+	Position = UDim2.fromOffset(8, 102),
+	BackgroundColor3 = UI.PANEL_BG,
+}, aimCard)
+addCorner(sliderRow, UDim.new(0, 8))
+addStroke(sliderRow, UI.BTN_BG, 1)
+
+local sliderHeaderLbl = makeLabel({
+	Size = UDim2.new(1, -12, 0, 16),
+	Position = UDim2.fromOffset(8, 2),
+	Text = "🎚️ Fijación: 35% (Suave)",
+	Font = Enum.Font.GothamBold,
+	TextSize = 10,
+	TextColor3 = UI.ACCENT,
+}, sliderRow)
+
+local sliderTrack = create("Frame", {
+	Size = UDim2.new(1, -16, 0, 14),
+	Position = UDim2.fromOffset(8, 22),
+	BackgroundColor3 = UI.BTN_BG,
+	Active = true,
+}, sliderRow)
+addCorner(sliderTrack, UDim.new(1, 0))
+
+local sliderFill = create("Frame", {
+	Size = UDim2.new(0.35, 0, 1, 0),
+	BackgroundColor3 = UI.ACCENT,
+	BorderSizePixel = 0,
+}, sliderTrack)
+addCorner(sliderFill, UDim.new(1, 0))
+
+local sliderKnob = create("Frame", {
+	Size = UDim2.fromOffset(18, 18),
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.new(0.35, 0, 0.5, 0),
+	BackgroundColor3 = UI.TEXT_MAIN,
+	BorderSizePixel = 0,
+}, sliderTrack)
+addCorner(sliderKnob, UDim.new(1, 0))
+addStroke(sliderKnob, UI.ACCENT, 2)
+
+local isDraggingSlider = false
+
+local function setSmoothPercent(pct)
+	local clamped = math.clamp(math.floor(pct + 0.5), 10, 85)
+	state.aimSmoothPct = clamped
+	local ratio = (clamped - 10) / (85 - 10)
+	sliderFill.Size = UDim2.new(ratio, 0, 1, 0)
+	sliderKnob.Position = UDim2.new(ratio, 0, 0.5, 0)
+
+	local labelTag = "Suave"
+	if clamped >= 65 then
+		labelTag = "Firme"
+	elseif clamped >= 38 then
+		labelTag = "Medio"
+	end
+	sliderHeaderLbl.Text = string.format("🎚️ Fijación: %d%% (%s)", clamped, labelTag)
+end
+
+local function updateSliderFromX(posX)
+	local absPos = sliderTrack.AbsolutePosition.X
+	local absW = math.max(1, sliderTrack.AbsoluteSize.X)
+	local ratio = math.clamp((posX - absPos) / absW, 0, 1)
+	setSmoothPercent(10 + ratio * (85 - 10))
+end
+
+sliderTrack.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+		isDraggingSlider = true
+		updateSliderFromX(input.Position.X)
+	end
+end)
+
+sliderKnob.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+		isDraggingSlider = true
+		updateSliderFromX(input.Position.X)
+	end
+end)
+
+UIS.InputChanged:Connect(function(input)
+	if isDraggingSlider and (input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseMovement) then
+		updateSliderFromX(input.Position.X)
+	end
+end)
+
+UIS.InputEnded:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+		isDraggingSlider = false
+	end
+end)
+
+setSmoothPercent(state.aimSmoothPct)
+
 local targetStatusLbl = makeLabel({
-	Size = UDim2.new(1, -16, 0, 38),
-	Position = UDim2.fromOffset(10, 102),
-	Text = "Se pega al acercar circulito · Despega al mover pantalla",
+	Size = UDim2.new(1, -16, 0, 40),
+	Position = UDim2.fromOffset(10, 152),
+	Text = "Prioriza rivales por equipo/color + respaldo global",
 	TextSize = 11,
 	TextWrapped = true,
 	TextColor3 = UI.TEXT_MUTED,
@@ -564,7 +661,7 @@ local function refreshAimUI()
 
 	aimToggle.Text = state.aimOn and "ON" or "OFF"
 	aimToggle.BackgroundColor3 = state.aimOn and UI.ON_COLOR or UI.OFF_COLOR
-	aimPill.Text = state.aimOn and (isDuels and "DUELS ON" or "ALL ON") or "AIM OFF"
+	aimPill.Text = state.aimOn and (isDuels and "DUELS+ALL" or "ALL ON") or "AIM OFF"
 	aimPill.BackgroundColor3 = state.aimOn and (isDuels and UI.DUELS_C or UI.ON_COLOR) or UI.OFF_COLOR
 
 	modeAllBtn.BackgroundColor3 = (not isDuels) and UI.ACCENT or UI.BTN_BG
@@ -580,14 +677,8 @@ local function refreshAimUI()
 	antennaBtn.Text = state.antennaOn and "📡 Antena: ON" or "📡 Antena: OFF"
 	antennaBtn.BackgroundColor3 = state.antennaOn and UI.ON_COLOR or UI.BTN_BG
 
-	local modoTexto = isDuels and "Duels" or "Todo Juego"
-	if state.aimOn then
-		targetStatusLbl.Text = modoTexto .. " (" .. state.aimPart .. ") · Se pega al acercar · Despega al mover"
-	elseif state.antennaOn then
-		targetStatusLbl.Text = modoTexto .. " · Rayitas ON con metros"
-	else
-		targetStatusLbl.Text = modoTexto .. " · Activa Aim ON o Antena ON"
-	end
+	local modoTexto = isDuels and "Duels + Respaldo Global" or "Todo Juego"
+	targetStatusLbl.Text = modoTexto .. " (" .. state.aimPart .. ") · Aim y Antena independientes"
 end
 
 aimToggle.Activated:Connect(function()
@@ -920,7 +1011,7 @@ tpEggActionBtn.Activated:Connect(function()
 end)
 
 --------------------------------------------------------------------
--- Detección de rivales (soporta Duels y Todo Juego)
+-- Detección de rivales (Duels + Respaldo Global Todo Juego)
 --------------------------------------------------------------------
 local TEAM_ATTR_KEYS = { "Team", "TeamId", "TeamName", "TeamColor", "Color", "Squad", "Group", "Side", "Faction" }
 
@@ -1049,58 +1140,31 @@ local function isModelAlive(model)
 end
 
 local function rivalCandidates(originPos, maxDist, mode)
-	local out, seenModels = {}, {}
+	local filtered, fallbackAll, seenModels = {}, {}, {}
 	local isDuels = (mode == "Duels")
 
 	for _, p in ipairs(Players:GetPlayers()) do
 		if p ~= player then
 			local c = p.Character
-			local allowed = isDuels and (not isSameTeamOrColor(p, c)) or (c ~= player.Character)
-			if c and allowed and isModelAlive(c) then
+			if c and c ~= player.Character and isModelAlive(c) then
 				local r = c:FindFirstChild("HumanoidRootPart") or c.PrimaryPart or c:FindFirstChildWhichIsA("BasePart")
 				local part, pos = getAimPointForModel(c)
 				if r and part and pos then
 					local d = (pos - originPos).Magnitude
 					if d <= maxDist then
 						seenModels[c] = true
-						local labelName = cleanTargetName(p.DisplayName ~= "" and p.DisplayName or p.Name, true)
-						table.insert(out, {
+						local entry = {
 							model = c,
 							root = r,
 							aimPart = part,
 							aimPos = pos,
-							name = labelName,
+							name = cleanTargetName(p.DisplayName ~= "" and p.DisplayName or p.Name, true),
 							player = p,
 							dist = d,
-						})
-					end
-				end
-			end
-		end
-	end
-
-	if not isDuels or #out == 0 then
-		for _, desc in ipairs(workspace:GetDescendants()) do
-			if desc:IsA("Humanoid") and desc.Health > 0 then
-				local m = desc.Parent
-				local allowed = isDuels and (not isSameTeamOrColor(nil, m)) or (m ~= player.Character)
-				if m and m:IsA("Model") and not seenModels[m] and m ~= player.Character and allowed then
-					local r = m:FindFirstChild("HumanoidRootPart") or m.PrimaryPart or m:FindFirstChildWhichIsA("BasePart")
-					local part, pos = getAimPointForModel(m)
-					if r and part and pos then
-						local d = (pos - originPos).Magnitude
-						if d <= maxDist then
-							seenModels[m] = true
-							local npcName = cleanTargetName(m.Name, false)
-							table.insert(out, {
-								model = m,
-								root = r,
-								aimPart = part,
-								aimPos = pos,
-								name = npcName,
-								player = nil,
-								dist = d,
-							})
+						}
+						table.insert(fallbackAll, entry)
+						if not isDuels or (not isSameTeamOrColor(p, c)) then
+							table.insert(filtered, entry)
 						end
 					end
 				end
@@ -1108,14 +1172,45 @@ local function rivalCandidates(originPos, maxDist, mode)
 		end
 	end
 
-	table.sort(out, function(a, b)
+	for _, desc in ipairs(workspace:GetDescendants()) do
+		if desc:IsA("Humanoid") and desc.Health > 0 then
+			local m = desc.Parent
+			if m and m:IsA("Model") and not seenModels[m] and m ~= player.Character then
+				local r = m:FindFirstChild("HumanoidRootPart") or m.PrimaryPart or m:FindFirstChildWhichIsA("BasePart")
+				local part, pos = getAimPointForModel(m)
+				if r and part and pos then
+					local d = (pos - originPos).Magnitude
+					if d <= maxDist then
+						seenModels[m] = true
+						local entry = {
+							model = m,
+							root = r,
+							aimPart = part,
+							aimPos = pos,
+							name = cleanTargetName(m.Name, false),
+							player = nil,
+							dist = d,
+						}
+						table.insert(fallbackAll, entry)
+						if not isDuels or (not isSameTeamOrColor(nil, m)) then
+							table.insert(filtered, entry)
+						end
+					end
+				end
+			end
+		end
+	end
+
+	-- Si el filtro de Duels no encuentra rivales por equipo/color, usa el respaldo global
+	local result = (#filtered > 0) and filtered or fallbackAll
+	table.sort(result, function(a, b)
 		return a.dist < b.dist
 	end)
-	return out
+	return result
 end
 
 --------------------------------------------------------------------
--- Rayitas 2D + punto + metros (sin holograma 3D)
+-- Rayitas 2D + punto + metros
 --------------------------------------------------------------------
 local antennaLayer = create("Frame", {
 	Name = "Antenitas",
@@ -1224,7 +1319,7 @@ local function updateAntennas(cam, rivalList)
 end
 
 --------------------------------------------------------------------
--- Pegar al acercar el circulito + Despegar al mover la pantalla
+-- Circulito con fijación graduada + Despegue al mover la pantalla
 --------------------------------------------------------------------
 local panCooldownUntil = 0
 local lastTouchPos = {}
@@ -1260,6 +1355,7 @@ UIS.InputBegan:Connect(function(input)
 end)
 
 UIS.InputChanged:Connect(function(input)
+	if isDraggingSlider then return end
 	if input.UserInputType == Enum.UserInputType.Touch then
 		local prev = lastTouchPos[input]
 		if prev then
@@ -1301,6 +1397,11 @@ local function findRivalInCircle(cam, rivalList)
 	return best
 end
 
+local function currentStickAlpha()
+	local ratio = math.clamp((state.aimSmoothPct - 10) / (85 - 10), 0, 1)
+	return CFG.AIM_SMOOTH_MIN + ratio * (CFG.AIM_SMOOTH_MAX - CFG.AIM_SMOOTH_MIN)
+end
+
 local function applyCircleSnap(cam, rivalList)
 	if not state.aimOn or not cam then return end
 	if os.clock() < panCooldownUntil then return end
@@ -1309,8 +1410,15 @@ local function applyCircleSnap(cam, rivalList)
 	if not target or not target.aimPos then return end
 
 	local camPos = cam.CFrame.Position
-	local lookCF = CFrame.lookAt(camPos, target.aimPos)
-	cam.CFrame = cam.CFrame:Lerp(lookCF, CFG.AIM_STICK_STRENGTH)
+	local toTarget = target.aimPos - camPos
+	if toTarget.Magnitude < 0.05 then return end
+
+	local currentLook = cam.CFrame.LookVector
+	local desiredLook = toTarget.Unit
+	local blendedLook = currentLook:Lerp(desiredLook, currentStickAlpha())
+	if blendedLook.Magnitude > 0.001 then
+		cam.CFrame = CFrame.lookAt(camPos, camPos + blendedLook.Unit)
+	end
 end
 
 local function updateLoop()
