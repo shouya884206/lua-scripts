@@ -1,7 +1,7 @@
--- MenuHabilidades.lua (Autoapuntado al Cuerpo cuando el personaje es visible + Rayitas 2D)
--- * Prioriza el Cuerpo al acercar el circulito cuando el personaje es visible (sin pared en medio)
--- * Mantiene barrita izquierda/derecha de fijación y despegue al mover la pantalla hacia otro lado
--- * Conserva las rayitas 2D con metros y el filtro de Duels + Respaldo Global
+-- MenuHabilidades.lua (Menú deslizable + Minimizar/Restaurar táctil + Cuerpo Visible + Rayitas 2D)
+-- * Arrastra el menú desde la barra superior en táctil y minimiza/restaura sin trabarse
+-- * Apunta al Cuerpo cuando el personaje es visible (sin pared en medio) al acercar el circulito
+-- * Mantiene barrita izquierda/derecha de fijación, despegue al mover pantalla y rayitas 2D
 
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
@@ -155,7 +155,7 @@ local function create(class, props, parent)
 end
 
 local function addCorner(obj, radius)
-	create("UICorner", { CornerRadius = radius or UDim.new(0, 10) }, obj)
+	create("UICner", { CornerRadius = radius or UDim.new(0, 10) }, obj)
 end
 
 local function addStroke(obj, color, thickness)
@@ -175,7 +175,7 @@ local function makeButton(props, parent)
 		AutoButtonColor = true,
 	}, parent)
 	for k, v in pairs(props) do btn[k] = v end
-	addCorner(btn, UDim.new(0, 8))
+	create("UICorner", { CornerRadius = UDim.new(0, 8) }, btn)
 	return btn
 end
 
@@ -205,72 +205,82 @@ local gui = create("ScreenGui", {
 	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 }, playerGui)
 
-local screenW = gui.AbsoluteSize.X
-local screenH = gui.AbsoluteSize.Y
-local panelW = math.clamp(math.floor(screenW * 0.56), 390, 480)
-local panelH = math.clamp(math.floor(screenH * 0.82), 290, 430)
-local startX = math.clamp(math.floor((screenW - panelW) * 0.5), 12, math.max(12, screenW - panelW - 12))
+local screenW = math.max(320, gui.AbsoluteSize.X)
+local screenH = math.max(240, gui.AbsoluteSize.Y)
+local panelW = math.clamp(math.floor(screenW * 0.56), 340, 480)
+local panelH = math.clamp(math.floor(screenH * 0.80), 260, 420)
+local startX = math.clamp(math.floor((screenW - panelW) * 0.5), 10, math.max(10, screenW - panelW - 10))
+local startY = math.clamp(48, 10, math.max(10, screenH - panelH - 10))
 
 local main = create("Frame", {
 	Name = "Menu",
 	Size = UDim2.fromOffset(panelW, panelH),
-	Position = UDim2.fromOffset(startX, 42),
+	Position = UDim2.fromOffset(startX, startY),
 	BackgroundColor3 = UI.PANEL_BG,
 	Active = true,
+	ZIndex = 10,
 }, gui)
-addCorner(main, UDim.new(0, 14))
+create("UICorner", { CornerRadius = UDim.new(0, 14) }, main)
 addStroke(main, UI.ACCENT, 1.8)
 
 local header = create("Frame", {
 	Name = "Header",
-	Size = UDim2.new(1, 0, 0, 36),
+	Size = UDim2.new(1, 0, 0, 38),
 	BackgroundColor3 = UI.CARD_BG,
 	Active = true,
+	ZIndex = 11,
 }, main)
-addCorner(header, UDim.new(0, 14))
+create("UICorner", { CornerRadius = UDim.new(0, 14) }, header)
 
 makeLabel({
-	Size = UDim2.new(1, -120, 1, 0),
+	Size = UDim2.new(1, -124, 1, 0),
 	Position = UDim2.fromOffset(12, 0),
 	Text = "⚡ Habilidades · Duels",
 	Font = Enum.Font.GothamBold,
-	TextSize = 15,
+	TextSize = 14,
+	ZIndex = 12,
 }, header)
 
 local aimPill = makeLabel({
 	Size = UDim2.fromOffset(72, 20),
 	AnchorPoint = Vector2.new(1, 0.5),
-	Position = UDim2.new(1, -40, 0.5, 0),
+	Position = UDim2.new(1, -44, 0.5, 0),
 	BackgroundTransparency = 0,
 	BackgroundColor3 = UI.OFF_COLOR,
 	Text = "AIM OFF",
 	Font = Enum.Font.GothamBold,
 	TextSize = 10,
 	TextXAlignment = Enum.TextXAlignment.Center,
+	ZIndex = 12,
 }, header)
-addCorner(aimPill, UDim.new(1, 0))
+create("UICorner", { CornerRadius = UDim.new(1, 0) }, aimPill)
 
 local minBtn = makeButton({
-	Size = UDim2.fromOffset(26, 26),
+	Name = "MinBtn",
+	Size = UDim2.fromOffset(30, 28),
 	AnchorPoint = Vector2.new(1, 0.5),
 	Position = UDim2.new(1, -8, 0.5, 0),
 	Text = "–",
 	TextSize = 18,
+	AutoButtonColor = false,
+	ZIndex = 15,
 }, header)
 
 local tabBar = create("Frame", {
 	Name = "TopTabs",
 	Size = UDim2.new(1, -14, 0, 32),
-	Position = UDim2.fromOffset(7, 41),
+	Position = UDim2.fromOffset(7, 43),
 	BackgroundColor3 = UI.CARD_BG,
+	ZIndex = 11,
 }, main)
-addCorner(tabBar, UDim.new(0, 9))
+create("UICorner", { CornerRadius = UDim.new(0, 9) }, tabBar)
 
 local tabMoveBtn = makeButton({
 	Size = UDim2.new(0.31, -3, 1, -6),
 	Position = UDim2.fromOffset(3, 3),
 	Text = "🏃 Movimiento",
 	TextSize = 11,
+	ZIndex = 12,
 }, tabBar)
 
 local tabAimBtn = makeButton({
@@ -278,6 +288,7 @@ local tabAimBtn = makeButton({
 	Position = UDim2.new(0.31, 1.5, 0, 3),
 	Text = "🎯 Autoapuntado",
 	TextSize = 11,
+	ZIndex = 12,
 }, tabBar)
 
 local tabEggBtn = makeButton({
@@ -286,13 +297,15 @@ local tabEggBtn = makeButton({
 	Position = UDim2.new(1, -3, 0, 3),
 	Text = "🥚 Robar Huevo",
 	TextSize = 11,
+	ZIndex = 12,
 }, tabBar)
 
 local contentArea = create("Frame", {
 	Name = "ContentArea",
-	Size = UDim2.new(1, -14, 1, -81),
-	Position = UDim2.fromOffset(7, 77),
+	Size = UDim2.new(1, -14, 1, -83),
+	Position = UDim2.fromOffset(7, 79),
 	BackgroundTransparency = 1,
+	ZIndex = 11,
 }, main)
 
 --------------------------------------------------------------------
@@ -309,6 +322,7 @@ local panelMove = create("ScrollingFrame", {
 	CanvasSize = UDim2.new(0, 0, 0, 0),
 	AutomaticCanvasSize = Enum.AutomaticSize.Y,
 	Visible = true,
+	ZIndex = 12,
 }, contentArea)
 
 create("UIListLayout", {
@@ -321,8 +335,9 @@ local function createStatCard(order, titleText, valueKey, onKey, step, minVal, m
 		Size = UDim2.new(1, -4, 0, 74),
 		BackgroundColor3 = UI.CARD_BG,
 		LayoutOrder = order,
+		ZIndex = 12,
 	}, panelMove)
-	addCorner(row, UDim.new(0, 10))
+	create("UICorner", { CornerRadius = UDim.new(0, 10) }, row)
 	addStroke(row, UI.BTN_BG, 1)
 
 	makeLabel({
@@ -331,6 +346,7 @@ local function createStatCard(order, titleText, valueKey, onKey, step, minVal, m
 		Text = titleText,
 		Font = Enum.Font.GothamBold,
 		TextSize = 14,
+		ZIndex = 13,
 	}, row)
 
 	local toggle = makeButton({
@@ -338,6 +354,7 @@ local function createStatCard(order, titleText, valueKey, onKey, step, minVal, m
 		AnchorPoint = Vector2.new(1, 0),
 		Position = UDim2.new(1, -8, 0, 6),
 		TextSize = 11,
+		ZIndex = 13,
 	}, row)
 
 	local minusBtn = makeButton({
@@ -345,6 +362,7 @@ local function createStatCard(order, titleText, valueKey, onKey, step, minVal, m
 		Position = UDim2.fromOffset(10, 35),
 		Text = "−",
 		TextSize = 18,
+		ZIndex = 13,
 	}, row)
 
 	local box = create("TextBox", {
@@ -355,8 +373,9 @@ local function createStatCard(order, titleText, valueKey, onKey, step, minVal, m
 		Font = Enum.Font.GothamBold,
 		TextSize = 15,
 		TextColor3 = UI.ACCENT,
+		ZIndex = 13,
 	}, row)
-	addCorner(box, UDim.new(0, 8))
+	create("UICorner", { CornerRadius = UDim.new(0, 8) }, box)
 
 	local plusBtn = makeButton({
 		Size = UDim2.fromOffset(44, 30),
@@ -364,6 +383,7 @@ local function createStatCard(order, titleText, valueKey, onKey, step, minVal, m
 		Position = UDim2.new(1, -10, 0, 35),
 		Text = "+",
 		TextSize = 18,
+		ZIndex = 13,
 	}, row)
 
 	local function refresh()
@@ -409,6 +429,7 @@ local panelAim = create("ScrollingFrame", {
 	CanvasSize = UDim2.new(0, 0, 0, 0),
 	AutomaticCanvasSize = Enum.AutomaticSize.Y,
 	Visible = false,
+	ZIndex = 12,
 }, contentArea)
 
 create("UIListLayout", {
@@ -420,8 +441,9 @@ local aimCard = create("Frame", {
 	Size = UDim2.new(1, -4, 0, 198),
 	BackgroundColor3 = UI.CARD_BG,
 	LayoutOrder = 1,
+	ZIndex = 12,
 }, panelAim)
-addCorner(aimCard, UDim.new(0, 10))
+create("UICorner", { CornerRadius = UDim.new(0, 10) }, aimCard)
 addStroke(aimCard, UI.BTN_BG, 1)
 
 makeLabel({
@@ -430,6 +452,7 @@ makeLabel({
 	Text = "🎯 Cuerpo Visible y Rayitas",
 	Font = Enum.Font.GothamBold,
 	TextSize = 13,
+	ZIndex = 13,
 }, aimCard)
 
 local aimToggle = makeButton({
@@ -437,6 +460,7 @@ local aimToggle = makeButton({
 	AnchorPoint = Vector2.new(1, 0),
 	Position = UDim2.new(1, -8, 0, 6),
 	TextSize = 11,
+	ZIndex = 13,
 }, aimCard)
 
 local modeAllBtn = makeButton({
@@ -444,6 +468,7 @@ local modeAllBtn = makeButton({
 	Position = UDim2.fromOffset(8, 33),
 	Text = "🌐 Todo Juego",
 	TextSize = 11,
+	ZIndex = 13,
 }, aimCard)
 
 local modeDuelsBtn = makeButton({
@@ -452,12 +477,14 @@ local modeDuelsBtn = makeButton({
 	Position = UDim2.new(1, -8, 0, 33),
 	Text = "⚔️ Duels + Global",
 	TextSize = 11,
+	ZIndex = 13,
 }, aimCard)
 
 local partBtn = makeButton({
 	Size = UDim2.new(0.5, -11, 0, 28),
 	Position = UDim2.fromOffset(8, 67),
 	TextSize = 11,
+	ZIndex = 13,
 }, aimCard)
 
 local antennaBtn = makeButton({
@@ -465,14 +492,16 @@ local antennaBtn = makeButton({
 	AnchorPoint = Vector2.new(1, 0),
 	Position = UDim2.new(1, -8, 0, 67),
 	TextSize = 11,
+	ZIndex = 13,
 }, aimCard)
 
 local sliderRow = create("Frame", {
 	Size = UDim2.new(1, -16, 0, 44),
 	Position = UDim2.fromOffset(8, 102),
 	BackgroundColor3 = UI.PANEL_BG,
+	ZIndex = 13,
 }, aimCard)
-addCorner(sliderRow, UDim.new(0, 8))
+create("UICorner", { CornerRadius = UDim.new(0, 8) }, sliderRow)
 addStroke(sliderRow, UI.BTN_BG, 1)
 
 local sliderHeaderLbl = makeLabel({
@@ -482,6 +511,7 @@ local sliderHeaderLbl = makeLabel({
 	Font = Enum.Font.GothamBold,
 	TextSize = 10,
 	TextColor3 = UI.ACCENT,
+	ZIndex = 14,
 }, sliderRow)
 
 local sliderTrack = create("Frame", {
@@ -489,15 +519,17 @@ local sliderTrack = create("Frame", {
 	Position = UDim2.fromOffset(8, 22),
 	BackgroundColor3 = UI.BTN_BG,
 	Active = true,
+	ZIndex = 14,
 }, sliderRow)
-addCorner(sliderTrack, UDim.new(1, 0))
+create("UICorner", { CornerRadius = UDim.new(1, 0) }, sliderTrack)
 
 local sliderFill = create("Frame", {
 	Size = UDim2.new(0.73, 0, 1, 0),
 	BackgroundColor3 = UI.ACCENT,
 	BorderSizePixel = 0,
+	ZIndex = 15,
 }, sliderTrack)
-addCorner(sliderFill, UDim.new(1, 0))
+create("UICorner", { CornerRadius = UDim.new(1, 0) }, sliderFill)
 
 local sliderKnob = create("Frame", {
 	Size = UDim2.fromOffset(18, 18),
@@ -505,8 +537,9 @@ local sliderKnob = create("Frame", {
 	Position = UDim2.new(0.73, 0, 0.5, 0),
 	BackgroundColor3 = UI.TEXT_MAIN,
 	BorderSizePixel = 0,
+	ZIndex = 16,
 }, sliderTrack)
-addCorner(sliderKnob, UDim.new(1, 0))
+create("UICorner", { CornerRadius = UDim.new(1, 0) }, sliderKnob)
 addStroke(sliderKnob, UI.ACCENT, 2)
 
 local isDraggingSlider = false
@@ -548,18 +581,6 @@ sliderKnob.InputBegan:Connect(function(input)
 	end
 end)
 
-UIS.InputChanged:Connect(function(input)
-	if isDraggingSlider and (input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseMovement) then
-		updateSliderFromX(input.Position.X)
-	end
-end)
-
-UIS.InputEnded:Connect(function(input)
-	if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
-		isDraggingSlider = false
-	end
-end)
-
 setSmoothPercent(state.aimSmoothPct)
 
 local targetStatusLbl = makeLabel({
@@ -569,6 +590,7 @@ local targetStatusLbl = makeLabel({
 	TextSize = 11,
 	TextWrapped = true,
 	TextColor3 = UI.TEXT_MUTED,
+	ZIndex = 13,
 }, aimCard)
 
 --------------------------------------------------------------------
@@ -579,13 +601,15 @@ local panelEgg = create("Frame", {
 	Size = UDim2.fromScale(1, 1),
 	BackgroundTransparency = 1,
 	Visible = false,
+	ZIndex = 12,
 }, contentArea)
 
 local eggTopCard = create("Frame", {
 	Size = UDim2.new(1, 0, 0, 64),
 	BackgroundColor3 = UI.CARD_BG,
+	ZIndex = 12,
 }, panelEgg)
-addCorner(eggTopCard, UDim.new(0, 10))
+create("UICorner", { CornerRadius = UDim.new(0, 10) }, eggTopCard)
 addStroke(eggTopCard, UI.BTN_BG, 1)
 
 local searchEggBtn = makeButton({
@@ -594,6 +618,7 @@ local searchEggBtn = makeButton({
 	Text = "🔍 Buscar huevo",
 	TextSize = 11,
 	BackgroundColor3 = UI.PANEL_BG,
+	ZIndex = 13,
 }, eggTopCard)
 addStroke(searchEggBtn, UI.ACCENT, 1)
 
@@ -603,6 +628,7 @@ local saveLocBtn = makeButton({
 	Text = "📍 Guardar ubicación",
 	TextSize = 10,
 	BackgroundColor3 = UI.PANEL_BG,
+	ZIndex = 13,
 }, eggTopCard)
 addStroke(saveLocBtn, UI.BTN_BG, 1)
 
@@ -611,6 +637,7 @@ local autoReturnBtn = makeButton({
 	AnchorPoint = Vector2.new(1, 0),
 	Position = UDim2.new(1, -6, 0, 5),
 	TextSize = 10,
+	ZIndex = 13,
 }, eggTopCard)
 
 local tpEggActionBtn = makeButton({
@@ -620,6 +647,7 @@ local tpEggActionBtn = makeButton({
 	TextSize = 11,
 	BackgroundColor3 = UI.ACCENT,
 	TextColor3 = UI.PANEL_BG,
+	ZIndex = 13,
 }, eggTopCard)
 
 local eggList = create("ScrollingFrame", {
@@ -632,6 +660,7 @@ local eggList = create("ScrollingFrame", {
 	ScrollBarImageColor3 = UI.ACCENT,
 	CanvasSize = UDim2.new(0, 0, 0, 0),
 	AutomaticCanvasSize = Enum.AutomaticSize.Y,
+	ZIndex = 12,
 }, panelEgg)
 create("UIListLayout", { Padding = UDim.new(0, 5), SortOrder = Enum.SortOrder.LayoutOrder }, eggList)
 
@@ -936,6 +965,7 @@ local function fillEggs()
 			Text = "No se detectaron huevos en el mapa.",
 			TextWrapped = true,
 			TextXAlignment = Enum.TextXAlignment.Center,
+			ZIndex = 13,
 		}, eggList)
 		return
 	end
@@ -961,6 +991,7 @@ local function fillEggs()
 			BackgroundColor3 = UI.CARD_BG,
 			Text = "",
 			LayoutOrder = i,
+			ZIndex = 13,
 		}, eggList)
 		addStroke(item, itemData.color, 1.3)
 		makeLabel({
@@ -970,6 +1001,7 @@ local function fillEggs()
 			Font = Enum.Font.GothamBold,
 			TextColor3 = itemData.color,
 			TextTruncate = Enum.TextTruncate.AtEnd,
+			ZIndex = 14,
 		}, item)
 		makeLabel({
 			Size = UDim2.new(1, -98, 0, 15),
@@ -978,6 +1010,7 @@ local function fillEggs()
 			TextSize = 11,
 			TextColor3 = UI.TEXT_MUTED,
 			TextTruncate = Enum.TextTruncate.AtEnd,
+			ZIndex = 14,
 		}, item)
 
 		local tpBtn = makeButton({
@@ -988,6 +1021,7 @@ local function fillEggs()
 			TextSize = 10,
 			BackgroundColor3 = UI.ACCENT,
 			TextColor3 = UI.PANEL_BG,
+			ZIndex = 14,
 		}, item)
 
 		item.Activated:Connect(function()
@@ -1258,7 +1292,7 @@ local function getTracer(idx)
 		BorderSizePixel = 0,
 		Visible = false,
 	}, antennaLayer)
-	addCorner(dot, UDim.new(1, 0))
+	create("UICorner", { CornerRadius = UDim.new(1, 0) }, dot)
 	local tag = makeLabel({
 		Size = UDim2.fromOffset(142, 14),
 		AnchorPoint = Vector2.new(0.5, 1),
@@ -1342,6 +1376,7 @@ end
 --------------------------------------------------------------------
 local panCooldownUntil = 0
 local lastTouchPos = {}
+local bubble -- declarada más abajo para isTouchOnMenu
 
 local function isPointInsideGui(pos2D, guiObj)
 	if not guiObj or not guiObj.Visible then return false end
@@ -1365,35 +1400,6 @@ local function notifyPanMovement(delta2D)
 		panCooldownUntil = os.clock() + CFG.PAN_COOLDOWN_SECONDS
 	end
 end
-
-UIS.InputBegan:Connect(function(input)
-	if input.UserInputType == Enum.UserInputType.Touch then
-		if isTouchOnMenu(input.Position) then return end
-		lastTouchPos[input] = input.Position
-	end
-end)
-
-UIS.InputChanged:Connect(function(input)
-	if isDraggingSlider then return end
-	if input.UserInputType == Enum.UserInputType.Touch then
-		local prev = lastTouchPos[input]
-		if prev then
-			local stepDelta = input.Position - prev
-			lastTouchPos[input] = input.Position
-			if not isJoystickTouch(input.Position) then
-				notifyPanMovement(stepDelta)
-			end
-		end
-	elseif input.UserInputType == Enum.UserInputType.MouseMovement then
-		notifyPanMovement(Vector2.new(input.Delta.X, input.Delta.Y))
-	end
-end)
-
-UIS.InputEnded:Connect(function(input)
-	if input.UserInputType == Enum.UserInputType.Touch then
-		lastTouchPos[input] = nil
-	end
-end)
 
 local function findVisibleRivalInCircle(cam, rivalList)
 	if not cam or #rivalList == 0 then return nil end
@@ -1501,69 +1507,142 @@ pcall(function() RunService:UnbindFromHeartbeat(CFG.BIND_HEARTBEAT) end)
 RunService:BindToHeartbeat(CFG.BIND_HEARTBEAT, updateHeartbeatLoop)
 
 --------------------------------------------------------------------
--- Burbuja y arrastre táctil Android
+-- Burbuja, minimizar y arrastre táctil Android a prueba de fallos
 --------------------------------------------------------------------
-local bubble = makeButton({
+bubble = makeButton({
 	Name = "Burbuja",
-	Size = UDim2.fromOffset(56, 56),
+	Size = UDim2.fromOffset(58, 58),
+	Position = UDim2.fromOffset(20, 90),
 	BackgroundColor3 = UI.PANEL_BG,
 	Text = "⚡",
 	TextSize = 24,
 	TextColor3 = UI.ACCENT,
 	AutoButtonColor = false,
 	Visible = false,
+	ZIndex = 20,
 }, gui)
-addCorner(bubble, UDim.new(1, 0))
-addStroke(bubble, UI.ACCENT, 1.8)
+create("UICorner", { CornerRadius = UDim.new(1, 0) }, bubble)
+addStroke(bubble, UI.ACCENT, 2)
 
 local function clampPos(obj, x, y)
 	local screen = gui.AbsoluteSize
 	local w, h = obj.Size.X.Offset, obj.Size.Y.Offset
-	return math.clamp(x, 0, math.max(0, screen.X - w)),
-	       math.clamp(y, 0, math.max(0, screen.Y - h))
+	return math.clamp(x, 4, math.max(4, screen.X - w - 4)),
+	       math.clamp(y, 4, math.max(4, screen.Y - h - 4))
 end
 
-local function makeDraggable(handle, target, onTap)
-	local dragging, moved = false, false
-	local dragInput, startInput, startPos
-
-	handle.InputBegan:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.Touch then
-			dragging, moved = true, false
-			dragInput = input
-			startInput = input.Position
-			startPos = target.AbsolutePosition
-		end
-	end)
-
-	UIS.InputChanged:Connect(function(input)
-		if not dragging or input ~= dragInput then return end
-		local delta = input.Position - startInput
-		if not moved and delta.Magnitude < 8 then return end
-		moved = true
-		local x, y = clampPos(target, startPos.X + delta.X, startPos.Y + delta.Y)
-		target.Position = UDim2.fromOffset(x, y)
-	end)
-
-	UIS.InputEnded:Connect(function(input)
-		if not dragging or input ~= dragInput then return end
-		dragging = false
-		if not moved and onTap then onTap() end
-	end)
-end
-
-makeDraggable(header, main)
-
-makeDraggable(bubble, bubble, function()
-	local x, y = clampPos(main, bubble.AbsolutePosition.X, bubble.AbsolutePosition.Y)
-	main.Position = UDim2.fromOffset(x, y)
-	bubble.Visible = false
-	main.Visible = true
-end)
-
-minBtn.Activated:Connect(function()
-	local x, y = clampPos(bubble, main.AbsolutePosition.X, main.AbsolutePosition.Y)
-	bubble.Position = UDim2.fromOffset(x, y)
+local function minimizeMenu()
+	local bx, by = clampPos(bubble, main.AbsolutePosition.X, main.AbsolutePosition.Y)
+	bubble.Position = UDim2.fromOffset(bx, by)
 	main.Visible = false
 	bubble.Visible = true
+end
+
+local function restoreMenu()
+	local mx, my = clampPos(main, bubble.AbsolutePosition.X, bubble.AbsolutePosition.Y)
+	main.Position = UDim2.fromOffset(mx, my)
+	bubble.Visible = false
+	main.Visible = true
+end
+
+minBtn.Activated:Connect(minimizeMenu)
+minBtn.MouseButton1Click:Connect(minimizeMenu)
+
+-- Arrastre del menú principal desde la cabecera
+local mainDragActive = false
+local mainDragStartTouch = nil
+local mainDragStartPos = nil
+
+header.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+		if isPointInsideGui(input.Position, minBtn) then return end
+		mainDragActive = true
+		mainDragStartTouch = Vector2.new(input.Position.X, input.Position.Y)
+		mainDragStartPos = Vector2.new(main.AbsolutePosition.X, main.AbsolutePosition.Y)
+	end
+end)
+
+-- Arrastre y toque de la burbuja
+local bubbleDragActive = false
+local bubbleMoved = false
+local bubbleStartTouch = nil
+local bubbleStartPos = nil
+
+bubble.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+		bubbleDragActive = true
+		bubbleMoved = false
+		bubbleStartTouch = Vector2.new(input.Position.X, input.Position.Y)
+		bubbleStartPos = Vector2.new(bubble.AbsolutePosition.X, bubble.AbsolutePosition.Y)
+	end
+end)
+
+bubble.Activated:Connect(function()
+	if not bubbleMoved then
+		restoreMenu()
+	end
+end)
+
+UIS.InputChanged:Connect(function(input)
+	local pos2D = Vector2.new(input.Position.X, input.Position.Y)
+
+	if isDraggingSlider and (input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseMovement) then
+		updateSliderFromX(pos2D.X)
+		return
+	end
+
+	if mainDragActive and main.Visible and (input.UserInputType == Enum.UserInputType.Touch or input.UserInputType.MouseMovement) then
+		if mainDragStartTouch and mainDragStartPos then
+			local delta = pos2D - mainDragStartTouch
+			local x, y = clampPos(main, mainDragStartPos.X + delta.X, mainDragStartPos.Y + delta.Y)
+			main.Position = UDim2.fromOffset(x, y)
+		end
+		return
+	end
+
+	if bubbleDragActive and bubble.Visible and (input.UserInputType == Enum.UserInputType.Touch or input.UserInputType.MouseMovement) then
+		if bubbleStartTouch and bubbleStartPos then
+			local delta = pos2D - bubbleStartTouch
+			if delta.Magnitude >= 8 then
+				bubbleMoved = true
+				local x, y = clampPos(bubble, bubbleStartPos.X + delta.X, bubbleStartPos.Y + delta.Y)
+				bubble.Position = UDim2.fromOffset(x, y)
+			end
+		end
+		return
+	end
+
+	if input.UserInputType == Enum.UserInputType.Touch then
+		local prev = lastTouchPos[input]
+		if prev then
+			local stepDelta = pos2D - prev
+			lastTouchPos[input] = pos2D
+			if not isJoystickTouch(pos2D) then
+				notifyPanMovement(stepDelta)
+			end
+		end
+	elseif input.UserInputType == Enum.UserInputType.MouseMovement then
+		notifyPanMovement(Vector2.new(input.Delta.X, input.Delta.Y))
+	end
+end)
+
+UIS.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.Touch then
+		local pos2D = Vector2.new(input.Position.X, input.Position.Y)
+		if isTouchOnMenu(pos2D) then return end
+		lastTouchPos[input] = pos2D
+	end
+end)
+
+UIS.InputEnded:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+		mainDragActive = false
+		if bubbleDragActive and bubble.Visible and not bubbleMoved then
+			restoreMenu()
+		end
+		bubbleDragActive = false
+	end
+	if input.UserInputType == Enum.UserInputType.Touch then
+		lastTouchPos[input] = nil
+	end
 end)
