@@ -1,4 +1,4 @@
--- MenuHabilidades.lua (Anclaje directo al personaje + Colores editables + 24h desde 1ra activación)
+-- MenuHabilidades.lua (Autoapuntado restaurado + Cuadrito/Línea anclados + Colores editables + 24h)
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
@@ -1702,11 +1702,23 @@ local function applyAimToCamera(cam)
 	local target = findVisibleRivalInCircle(cam, candidates)
 	if not target or not target.aimPos then return end
 
-	local deltaPos = target.aimPos - originPos
-	if deltaPos.Magnitude < 0.05 then return end
+	local toTarget = target.aimPos - originPos
+	if toTarget.Magnitude < 0.05 then return end
 
-	local desiredCf = CFrame.lookAt(originPos, target.aimPos)
-	cam.CFrame = cam.CFrame:Lerp(desiredCf, math.clamp(currentStickAlpha() * 0.45, 0.05, 0.55))
+	local currentLook = cam.CFrame.LookVector
+	local desiredLook = toTarget.Unit
+	local blendedLook = currentLook:Lerp(desiredLook, currentStickAlpha())
+	if blendedLook.Magnitude > 0.001 then
+		local finalLook = blendedLook.Unit
+		local rightVec = finalLook:Cross(Vector3.yAxis)
+		if rightVec.Magnitude < 0.001 then
+			rightVec = Vector3.xAxis
+		else
+			rightVec = rightVec.Unit
+		end
+		local upVec = rightVec:Cross(finalLook).Unit
+		cam.CFrame = CFrame.fromMatrix(originPos, rightVec, upVec, -finalLook)
+	end
 end
 
 --------------------------------------------------------------------
@@ -1978,10 +1990,6 @@ local function updateRenderLoop()
 		return
 	end
 
-	if state.aimOn then
-		applyAimToCamera(cam)
-	end
-
 	local originPos = cam.CFrame.Position
 	local maxDist = math.max(
 		CFG.ANTENNA_MAX_DISTANCE,
@@ -1999,6 +2007,10 @@ local function updateRenderLoop()
 		updateAntennas(cam, tracerList)
 	else
 		hideAllTracers()
+	end
+
+	if state.aimOn then
+		applyAimToCamera(cam)
 	end
 end
 
