@@ -1,7 +1,7 @@
--- MenuHabilidades.lua (Duels · Agrupación por color · Holograma 3D + metros)
--- * Reemplaza la rayita por un holograma 3D sobre el rival con su color y distancia en metros
--- * Filtra aliados por color (TeamColor, Team, atributos de color y color de partes del personaje)
--- * Mantiene ventana ancha con 3 casillas superiores: [Movimiento] [Autoapuntado] [Robar Huevo]
+-- MenuHabilidades.lua (Duels · Duelo de Asesinos · Pegar al acercar circulito + Despegar al mover pantalla)
+-- * Al mover la pantalla y acercar el circulito al enemigo, se pega suavemente (Cabeza o Cuerpo)
+-- * Al mover la pantalla hacia otro lado, se despega sin necesidad de botones
+-- * Holograma 3D visible a través de paredes con color y distancia en metros
 
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
@@ -23,9 +23,13 @@ end)
 local CFG = {
 	DEFAULT_SPEED = 16,
 	DEFAULT_JUMP = 50,
-	AIM_MAX_DISTANCE_ALL = 260,
-	AIM_MAX_DISTANCE_DUELS = 340,
-	ANTENNA_MAX_DISTANCE = 180,
+	AIM_MAX_DISTANCE_ALL = 320,
+	AIM_MAX_DISTANCE_DUELS = 360,
+	ANTENNA_MAX_DISTANCE = 220,
+	AIM_CAPTURE_RADIUS_PX = 135, -- Distancia en píxeles desde el circulito central para enganchar al rival
+	AIM_STICK_STRENGTH = 0.32,   -- Suavidad al pegarse al rival
+	PAN_DRAG_THRESHOLD = 14,     -- Píxeles de arrastre en un frame/toque para despegar la mira hacia otro lado
+	PAN_COOLDOWN_SECONDS = 0.18, -- Breve pausa tras deslizar fuerte para no jalarte de regreso
 	BIND_NAME = "MenuHabilidades_RenderLoop",
 }
 
@@ -388,7 +392,7 @@ createStatCard(1, "🏃 Velocidad de correr", "speed", "speedOn", 6,  0, 500)
 createStatCard(2, "🦘 Velocidad de saltar", "jump",  "jumpOn",  20, 0, 600)
 
 --------------------------------------------------------------------
--- 2. INTERFAZ AUTOAPUNTADO (Duels · Holograma 3D + metros)
+-- 2. INTERFAZ AUTOAPUNTADO (Pegar circulito + Despegar al mover)
 --------------------------------------------------------------------
 local panelAim = create("ScrollingFrame", {
 	Name = "PanelAutoapuntado",
@@ -419,7 +423,7 @@ addStroke(aimCard, UI.BTN_BG, 1)
 makeLabel({
 	Size = UDim2.new(1, -90, 0, 22),
 	Position = UDim2.fromOffset(10, 6),
-	Text = "✨ Holograma · Duels",
+	Text = "🎯 Circulito Pegado y Holograma",
 	Font = Enum.Font.GothamBold,
 	TextSize = 13,
 }, aimCard)
@@ -462,7 +466,7 @@ local antennaBtn = makeButton({
 local targetStatusLbl = makeLabel({
 	Size = UDim2.new(1, -16, 0, 38),
 	Position = UDim2.fromOffset(10, 102),
-	Text = "Holograma 3D con color y metros · Excluye tu color",
+	Text = "Acércalo al rival para pegar · Mueve pantalla para despegar",
 	TextSize = 11,
 	TextWrapped = true,
 	TextColor3 = UI.TEXT_MUTED,
@@ -573,13 +577,16 @@ local function refreshAimUI()
 	partBtn.BackgroundColor3 = state.aimPart == "Cabeza" and UI.BTN_BG or UI.ACCENT
 	partBtn.TextColor3 = state.aimPart == "Cabeza" and UI.TEXT_MAIN or UI.PANEL_BG
 
-	antennaBtn.Text = state.antennaOn and "✨ Antena: ON" or "✨ Antena: OFF"
+	antennaBtn.Text = state.antennaOn and "✨ Holo: ON" or "✨ Holo: OFF"
 	antennaBtn.BackgroundColor3 = state.antennaOn and UI.ON_COLOR or UI.BTN_BG
 
-	if state.antennaOn then
-		targetStatusLbl.Text = (isDuels and "Duels" or "Todo Juego") .. " · Holograma 3D activo con metros"
+	local modoTexto = isDuels and "Duels" or "Todo Juego"
+	if state.aimOn then
+		targetStatusLbl.Text = modoTexto .. " (" .. state.aimPart .. ") · Se pega al acercar · Despega al mover"
+	elseif state.antennaOn then
+		targetStatusLbl.Text = modoTexto .. " · Holograma ON con metros"
 	else
-		targetStatusLbl.Text = "Activa ✨ Antena: ON para ver el holograma y metros"
+		targetStatusLbl.Text = modoTexto .. " · Activa Aim ON o Holo ON"
 	end
 end
 
@@ -913,7 +920,7 @@ tpEggActionBtn.Activated:Connect(function()
 end)
 
 --------------------------------------------------------------------
--- Agrupación por color en Duels
+-- Detección de rivales (soporta Duels y Todo Juego)
 --------------------------------------------------------------------
 local TEAM_ATTR_KEYS = { "Team", "TeamId", "TeamName", "TeamColor", "Color", "Squad", "Group", "Side", "Faction" }
 
@@ -949,7 +956,7 @@ local function collectColorKeys(inst)
 	end
 
 	if inst:IsA("Model") then
-		local torso = inst:FindFirstChild("UpperTorso") or inst:FindFirstChild("Torso") or inst:FindFirstChild("HumanoidRootPart")
+		local torso = inst:FindFirstChild("UpperTorso") or inst:FindFirstChild("Torso")
 		if torso and torso:IsA("BasePart") then
 			keys["partc3:" .. colorKey(torso.Color)] = true
 			keys["partbc:" .. torso.BrickColor.Name] = true
@@ -970,7 +977,7 @@ local function sharesColorOrTeam(a, b)
 	return false
 end
 
-local function isSameColorAlly(otherPlayer, otherModel)
+local function isSameTeamOrColor(otherPlayer, otherModel)
 	if otherPlayer == player or otherModel == player.Character then return true end
 
 	if otherPlayer and player.Team and otherPlayer.Team and player.Team == otherPlayer.Team then
@@ -1005,17 +1012,40 @@ end
 
 local function getAimPointForModel(model)
 	if not model then return nil, nil end
-	if state.aimPart == "Cabeza" then
-		local head = model:FindFirstChild("Head")
-		if head and head:IsA("BasePart") then return head, head.Position end
-	end
-	local torso = model:FindFirstChild("UpperTorso") or model:FindFirstChild("Torso") or model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
-	if torso and torso:IsA("BasePart") then
-		return torso, torso.Position + Vector3.new(0, 0.25, 0)
-	end
+
 	local head = model:FindFirstChild("Head")
-	if head and head:IsA("BasePart") then return head, head.Position end
+	local torso = model:FindFirstChild("UpperTorso") or model:FindFirstChild("Torso") or model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
+
+	if state.aimPart == "Cabeza" then
+		if head and head:IsA("BasePart") then
+			return head, head.Position
+		end
+		if torso and torso:IsA("BasePart") then
+			return torso, torso.Position + Vector3.new(0, 1.1, 0)
+		end
+	else
+		if torso and torso:IsA("BasePart") then
+			return torso, torso.Position + Vector3.new(0, 0.2, 0)
+		end
+		if head and head:IsA("BasePart") then
+			return head, head.Position
+		end
+	end
+
+	for _, d in ipairs(model:GetDescendants()) do
+		if d:IsA("BasePart") and d.Name ~= "HumanoidRootPart" then
+			return d, d.Position
+		end
+	end
 	return nil, nil
+end
+
+local function isModelAlive(model)
+	local hum = model:FindFirstChildOfClass("Humanoid")
+	if hum then
+		return hum.Health > 0
+	end
+	return true
 end
 
 local function rivalCandidates(originPos, maxDist, mode)
@@ -1025,11 +1055,11 @@ local function rivalCandidates(originPos, maxDist, mode)
 	for _, p in ipairs(Players:GetPlayers()) do
 		if p ~= player then
 			local c = p.Character
-			if c and not isSameColorAlly(p, c) then
-				local r = c:FindFirstChild("HumanoidRootPart") or c.PrimaryPart
-				local h = c:FindFirstChildOfClass("Humanoid")
+			local allowed = isDuels and (not isSameTeamOrColor(p, c)) or (c ~= player.Character)
+			if c and allowed and isModelAlive(c) then
+				local r = c:FindFirstChild("HumanoidRootPart") or c.PrimaryPart or c:FindFirstChildWhichIsA("BasePart")
 				local part, pos = getAimPointForModel(c)
-				if r and h and h.Health > 0 and part and pos then
+				if r and part and pos then
 					local d = (pos - originPos).Magnitude
 					if d <= maxDist then
 						seenModels[c] = true
@@ -1042,7 +1072,6 @@ local function rivalCandidates(originPos, maxDist, mode)
 							name = labelName,
 							player = p,
 							dist = d,
-							priority = isDuels and 0 or 1,
 						})
 					end
 				end
@@ -1054,8 +1083,9 @@ local function rivalCandidates(originPos, maxDist, mode)
 		for _, desc in ipairs(workspace:GetDescendants()) do
 			if desc:IsA("Humanoid") and desc.Health > 0 then
 				local m = desc.Parent
-				if m and m:IsA("Model") and not seenModels[m] and m ~= player.Character and not isSameColorAlly(nil, m) then
-					local r = m:FindFirstChild("HumanoidRootPart") or m.PrimaryPart
+				local allowed = isDuels and (not isSameTeamOrColor(nil, m)) or (m ~= player.Character)
+				if m and m:IsA("Model") and not seenModels[m] and m ~= player.Character and allowed then
+					local r = m:FindFirstChild("HumanoidRootPart") or m.PrimaryPart or m:FindFirstChildWhichIsA("BasePart")
 					local part, pos = getAimPointForModel(m)
 					if r and part and pos then
 						local d = (pos - originPos).Magnitude
@@ -1070,7 +1100,6 @@ local function rivalCandidates(originPos, maxDist, mode)
 								name = npcName,
 								player = nil,
 								dist = d,
-								priority = 2,
 							})
 						end
 					end
@@ -1080,30 +1109,21 @@ local function rivalCandidates(originPos, maxDist, mode)
 	end
 
 	table.sort(out, function(a, b)
-		if a.priority ~= b.priority then return a.priority < b.priority end
 		return a.dist < b.dist
 	end)
 	return out
 end
 
 --------------------------------------------------------------------
--- Holograma 3D sobre el rival + etiqueta con metros (sin rayita)
+-- Holograma 3D visible a través de paredes + etiqueta con metros
 --------------------------------------------------------------------
-local holoFolder = create("Folder", {
-	Name = "MenuHabilidades_Hologramas",
-	Parent = workspace,
-})
-
-local activeHolos = {} -- [model] = { highlight, billboard, textLabel, boxes }
+local activeHolos = {}
 
 local function destroyHoloForModel(model)
 	local entry = activeHolos[model]
 	if not entry then return end
 	pcall(function() entry.highlight:Destroy() end)
 	pcall(function() entry.billboard:Destroy() end)
-	for _, box in ipairs(entry.boxes) do
-		pcall(function() box:Destroy() end)
-	end
 	activeHolos[model] = nil
 end
 
@@ -1115,62 +1135,47 @@ end
 
 local function getOrCreateHolo(model, anchorPart)
 	local entry = activeHolos[model]
-	if entry and entry.highlight.Parent and entry.billboard.Parent then
+	if entry and entry.highlight and entry.highlight.Parent and entry.billboard and entry.billboard.Parent then
 		entry.billboard.Adornee = anchorPart
 		return entry
 	end
 	destroyHoloForModel(model)
 
 	local hl = Instance.new("Highlight")
-	hl.Name = "HoloSilueta"
+	hl.Name = "HoloSilueta_Menu"
 	hl.Adornee = model
 	hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-	hl.FillTransparency = 0.42
+	hl.FillTransparency = 0.35
 	hl.OutlineTransparency = 0
-	hl.Parent = holoFolder
-
-	local boxes = {}
-	for _, child in ipairs(model:GetChildren()) do
-		if child:IsA("BasePart") and child.Name ~= "HumanoidRootPart" then
-			local box = Instance.new("BoxHandleAdornment")
-			box.Name = "HoloCapa"
-			box.Adornee = child
-			box.Size = child.Size + Vector3.new(0.08, 0.08, 0.08)
-			box.AlwaysOnTop = true
-			box.ZIndex = 2
-			box.Transparency = 0.68
-			box.Parent = holoFolder
-			table.insert(boxes, box)
-		end
-	end
+	hl.Parent = model
 
 	local bb = Instance.new("BillboardGui")
-	bb.Name = "HoloMetros"
+	bb.Name = "HoloMetros_Menu"
 	bb.Adornee = anchorPart
-	bb.Size = UDim2.fromOffset(148, 26)
-	bb.StudsOffset = Vector3.new(0, 3.2, 0)
+	bb.Size = UDim2.fromOffset(150, 26)
+	bb.StudsOffset = Vector3.new(0, 2.8, 0)
 	bb.AlwaysOnTop = true
-	bb.Parent = holoFolder
+	bb.MaxDistance = 400
+	bb.Parent = playerGui
 
 	local lbl = create("TextLabel", {
 		Size = UDim2.fromScale(1, 1),
 		BackgroundColor3 = UI.PANEL_BG,
-		BackgroundTransparency = 0.25,
+		BackgroundTransparency = 0.2,
 		Font = Enum.Font.GothamBold,
 		TextSize = 12,
 		TextColor3 = UI.TEXT_MAIN,
-		TextStrokeTransparency = 0.35,
+		TextStrokeTransparency = 0.3,
 		TextXAlignment = Enum.TextXAlignment.Center,
 	}, bb)
 	addCorner(lbl, UDim.new(0, 6))
-	local stroke = addStroke(lbl, UI.HOLO_DUELS, 1.4)
+	local stroke = addStroke(lbl, UI.HOLO_DUELS, 1.5)
 
 	entry = {
 		highlight = hl,
 		billboard = bb,
 		textLabel = lbl,
 		stroke = stroke,
-		boxes = boxes,
 	}
 	activeHolos[model] = entry
 	return entry
@@ -1196,13 +1201,6 @@ local function updateHolograms(rivalList)
 		entry.stroke.Color = holoColor
 		entry.textLabel.TextColor3 = holoColor
 		entry.textLabel.Text = string.format("%s · %dm", obj.name, meters)
-
-		for _, box in ipairs(entry.boxes) do
-			if box.Adornee and box.Adornee.Parent then
-				box.Color3 = holoColor
-				box.Size = box.Adornee.Size + Vector3.new(0.08, 0.08, 0.08)
-			end
-		end
 	end
 
 	for model, _ in pairs(activeHolos) do
@@ -1210,6 +1208,96 @@ local function updateHolograms(rivalList)
 			destroyHoloForModel(model)
 		end
 	end
+end
+
+--------------------------------------------------------------------
+-- Pegar al acercar el circulito + Despegar al mover la pantalla
+--------------------------------------------------------------------
+local panCooldownUntil = 0
+local lastTouchPos = {} -- [InputObject] = Vector2
+
+local function isPointInsideGui(pos2D, guiObj)
+	if not guiObj or not guiObj.Visible then return false end
+	local topLeft = guiObj.AbsolutePosition
+	local size = guiObj.AbsoluteSize
+	return pos2D.X >= topLeft.X and pos2D.X <= (topLeft.X + size.X)
+		and pos2D.Y >= topLeft.Y and pos2D.Y <= (topLeft.Y + size.Y)
+end
+
+local function isTouchOnMenu(pos2D)
+	return isPointInsideGui(pos2D, main) or isPointInsideGui(pos2D, bubble)
+end
+
+local function isJoystickTouch(pos2D)
+	local scr = gui.AbsoluteSize
+	return pos2D.X <= (scr.X * 0.35) and pos2D.Y >= (scr.Y * 0.45)
+end
+
+local function notifyPanMovement(delta2D)
+	if delta2D.Magnitude >= CFG.PAN_DRAG_THRESHOLD then
+		panCooldownUntil = os.clock() + CFG.PAN_COOLDOWN_SECONDS
+	end
+end
+
+UIS.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.Touch then
+		if isTouchOnMenu(input.Position) then return end
+		lastTouchPos[input] = input.Position
+	end
+end)
+
+UIS.InputChanged:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.Touch then
+		local prev = lastTouchPos[input]
+		if prev then
+			local stepDelta = input.Position - prev
+			lastTouchPos[input] = input.Position
+			if not isJoystickTouch(input.Position) then
+				notifyPanMovement(stepDelta)
+			end
+		end
+	elseif input.UserInputType == Enum.UserInputType.MouseMovement then
+		notifyPanMovement(Vector2.new(input.Delta.X, input.Delta.Y))
+	end
+end)
+
+UIS.InputEnded:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.Touch then
+		lastTouchPos[input] = nil
+	end
+end)
+
+local function findRivalInCircle(cam, rivalList)
+	if not cam or #rivalList == 0 then return nil end
+	local viewport = cam.ViewportSize
+	local center = Vector2.new(viewport.X * 0.5, viewport.Y * 0.5)
+	local best = nil
+	local bestDistPx = CFG.AIM_CAPTURE_RADIUS_PX
+
+	for _, r in ipairs(rivalList) do
+		local scr, onScreen = cam:WorldToViewportPoint(r.aimPos)
+		if onScreen and scr.Z > 0 then
+			local pxDist = (Vector2.new(scr.X, scr.Y) - center).Magnitude
+			if pxDist <= bestDistPx then
+				bestDistPx = pxDist
+				best = r
+			end
+		end
+	end
+
+	return best
+end
+
+local function applyCircleSnap(cam, rivalList)
+	if not state.aimOn or not cam then return end
+	if os.clock() < panCooldownUntil then return end
+
+	local target = findRivalInCircle(cam, rivalList)
+	if not target or not target.aimPos then return end
+
+	local camPos = cam.CFrame.Position
+	local lookCF = CFrame.lookAt(camPos, target.aimPos)
+	cam.CFrame = cam.CFrame:Lerp(lookCF, CFG.AIM_STICK_STRENGTH)
 end
 
 local function updateLoop()
@@ -1220,8 +1308,35 @@ local function updateLoop()
 		return
 	end
 
-	local antennaCandidates = rivalCandidates(cam.CFrame.Position, CFG.ANTENNA_MAX_DISTANCE, state.aimMode)
-	updateHolograms(antennaCandidates)
+	local originPos = cam.CFrame.Position
+	local maxDist = math.max(
+		CFG.ANTENNA_MAX_DISTANCE,
+		(state.aimMode == "Duels") and CFG.AIM_MAX_DISTANCE_DUELS or CFG.AIM_MAX_DISTANCE_ALL
+	)
+	local candidates = rivalCandidates(originPos, maxDist, state.aimMode)
+
+	if state.antennaOn then
+		local holoList = {}
+		for _, c in ipairs(candidates) do
+			if c.dist <= CFG.ANTENNA_MAX_DISTANCE then
+				table.insert(holoList, c)
+			end
+		end
+		updateHolograms(holoList)
+	else
+		clearAllHolos()
+	end
+
+	if state.aimOn then
+		local aimList = {}
+		local aimLimit = (state.aimMode == "Duels") and CFG.AIM_MAX_DISTANCE_DUELS or CFG.AIM_MAX_DISTANCE_ALL
+		for _, c in ipairs(candidates) do
+			if c.dist <= aimLimit then
+				table.insert(aimList, c)
+			end
+		end
+		applyCircleSnap(cam, aimList)
+	end
 end
 
 pcall(function() RunService:UnbindFromRenderStep(CFG.BIND_NAME) end)
