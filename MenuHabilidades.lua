@@ -1,4 +1,4 @@
--- MenuHabilidades.lua (Completo: Arrastre/Minimizar táctil + Cuerpo Visible + Rayitas 2D + Robar Huevo)
+-- MenuHabilidades.lua (Completo: Ventana táctil deslizable + Minimizar/Burbuja + Cuerpo Visible + Rayitas 2D)
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
@@ -197,19 +197,20 @@ local gui = create("ScreenGui", {
 	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 }, playerGui)
 
-local function clampToScreen(posX, posY, frameSize)
-	local viewport = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or gui.AbsoluteSize
-	local maxX = math.max(0, viewport.X - frameSize.X)
-	local maxY = math.max(0, viewport.Y - frameSize.Y)
-	return math.clamp(posX, 0, maxX), math.clamp(posY, 0, maxY)
+local function clampFramePos(frameObj, x, y)
+	local screen = gui.AbsoluteSize
+	local w = frameObj.AbsoluteSize.X > 0 and frameObj.AbsoluteSize.X or frameObj.Size.X.Offset
+	local h = frameObj.AbsoluteSize.Y > 0 and frameObj.AbsoluteSize.Y or frameObj.Size.Y.Offset
+	return math.clamp(x, 6, math.max(6, screen.X - w - 6)),
+	       math.clamp(y, 6, math.max(6, screen.Y - h - 6))
 end
 
 local screenW = math.max(320, gui.AbsoluteSize.X)
 local screenH = math.max(240, gui.AbsoluteSize.Y)
-local panelW = math.clamp(math.floor(screenW * 0.56), 340, 480)
-local panelH = math.clamp(math.floor(screenH * 0.80), 260, 420)
-local startX = math.clamp(math.floor((screenW - panelW) * 0.5), 10, math.max(10, screenW - panelW - 10))
-local startY = math.clamp(54, 10, math.max(10, screenH - panelH - 10))
+local panelW = math.clamp(math.floor(screenW * 0.56), 360, 480)
+local panelH = math.clamp(math.floor(screenH * 0.80), 260, 410)
+local startX = math.clamp(math.floor((screenW - panelW) * 0.5), 8, math.max(8, screenW - panelW - 8))
+local startY = math.clamp(56, 8, math.max(8, screenH - panelH - 8))
 
 local main = create("Frame", {
 	Name = "Menu",
@@ -224,7 +225,7 @@ addStroke(main, UI.ACCENT, 1.8)
 
 local header = create("Frame", {
 	Name = "Header",
-	Size = UDim2.new(1, 0, 0, 40),
+	Size = UDim2.new(1, 0, 0, 42),
 	BackgroundColor3 = UI.CARD_BG,
 	Active = true,
 	ZIndex = 11,
@@ -232,7 +233,7 @@ local header = create("Frame", {
 create("UICorner", { CornerRadius = UDim.new(0, 14) }, header)
 
 makeLabel({
-	Size = UDim2.new(1, -130, 1, 0),
+	Size = UDim2.new(1, -135, 1, 0),
 	Position = UDim2.fromOffset(12, 0),
 	Text = "⚡ Habilidades · Duels",
 	Font = Enum.Font.GothamBold,
@@ -243,7 +244,7 @@ makeLabel({
 local aimPill = makeLabel({
 	Size = UDim2.fromOffset(72, 20),
 	AnchorPoint = Vector2.new(1, 0.5),
-	Position = UDim2.new(1, -48, 0.5, 0),
+	Position = UDim2.new(1, -52, 0.5, 0),
 	BackgroundTransparency = 0,
 	BackgroundColor3 = UI.OFF_COLOR,
 	Text = "AIM OFF",
@@ -256,19 +257,21 @@ create("UICorner", { CornerRadius = UDim.new(1, 0) }, aimPill)
 
 local minBtn = makeButton({
 	Name = "MinBtn",
-	Size = UDim2.fromOffset(34, 30),
+	Size = UDim2.fromOffset(36, 30),
 	AnchorPoint = Vector2.new(1, 0.5),
 	Position = UDim2.new(1, -8, 0.5, 0),
 	Text = "–",
-	TextSize = 18,
-	AutoButtonColor = false,
-	ZIndex = 20,
+	TextSize = 20,
+	BackgroundColor3 = UI.BTN_BG,
+	AutoButtonColor = true,
+	ZIndex = 30,
 }, header)
+addStroke(minBtn, UI.ACCENT, 1)
 
 local tabBar = create("Frame", {
 	Name = "TopTabs",
 	Size = UDim2.new(1, -14, 0, 32),
-	Position = UDim2.fromOffset(7, 45),
+	Position = UDim2.fromOffset(7, 47),
 	BackgroundColor3 = UI.CARD_BG,
 	ZIndex = 11,
 }, main)
@@ -301,8 +304,8 @@ local tabEggBtn = makeButton({
 
 local contentArea = create("Frame", {
 	Name = "ContentArea",
-	Size = UDim2.new(1, -14, 1, -85),
-	Position = UDim2.fromOffset(7, 81),
+	Size = UDim2.new(1, -14, 1, -87),
+	Position = UDim2.fromOffset(7, 83),
 	BackgroundTransparency = 1,
 	ZIndex = 11,
 }, main)
@@ -1459,7 +1462,144 @@ local function applyAimToCamera(cam)
 	end
 end
 
+--------------------------------------------------------------------
+-- Burbuja, minimizar y arrastre táctil continuo en fotograma
+--------------------------------------------------------------------
+bubble = makeButton({
+	Name = "Burbuja",
+	Size = UDim2.fromOffset(62, 62),
+	Position = UDim2.fromOffset(24, 90),
+	BackgroundColor3 = UI.PANEL_BG,
+	Text = "⚡",
+	TextSize = 26,
+	TextColor3 = UI.ACCENT,
+	AutoButtonColor = true,
+	Visible = false,
+	ZIndex = 40,
+}, gui)
+create("UICorner", { CornerRadius = UDim.new(1, 0) }, bubble)
+addStroke(bubble, UI.ACCENT, 2)
+
+local activeDragTarget = nil -- "menu" | "bubble" | nil
+local dragPointerPos = nil
+local dragFrameOffset = nil
+local dragMoved = false
+
+local function getPointer2D(input)
+	if input and input.Position then
+		return Vector2.new(input.Position.X, input.Position.Y)
+	end
+	local m = UIS:GetMouseLocation()
+	return Vector2.new(m.X, m.Y)
+end
+
+local function beginDrag(kind, frameObj, input)
+	local pt = getPointer2D(input)
+	activeDragTarget = kind
+	dragPointerPos = pt
+	dragFrameOffset = frameObj.AbsolutePosition - pt
+	dragMoved = false
+end
+
+header.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+		local pt = getPointer2D(input)
+		if isPointInsideGui(pt, minBtn) then return end
+		beginDrag("menu", main, input)
+	end
+end)
+
+bubble.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+		beginDrag("bubble", bubble, input)
+	end
+end)
+
+local function minimizeMenu()
+	if dragMoved then return end
+	local bx, by = clampFramePos(bubble, main.AbsolutePosition.X, main.AbsolutePosition.Y)
+	bubble.Position = UDim2.fromOffset(bx, by)
+	main.Visible = false
+	bubble.Visible = true
+end
+
+local function restoreFromBubble()
+	if dragMoved then return end
+	local mx, my = clampFramePos(main, bubble.AbsolutePosition.X, bubble.AbsolutePosition.Y)
+	main.Position = UDim2.fromOffset(mx, my)
+	bubble.Visible = false
+	main.Visible = true
+end
+
+minBtn.MouseButton1Click:Connect(minimizeMenu)
+minBtn.TouchTap:Connect(minimizeMenu)
+minBtn.Activated:Connect(minimizeMenu)
+
+bubble.MouseButton1Click:Connect(restoreFromBubble)
+bubble.TouchTap:Connect(restoreFromBubble)
+bubble.Activated:Connect(restoreFromBubble)
+
+UIS.InputChanged:Connect(function(input)
+	local pos2D = getPointer2D(input)
+
+	if isDraggingSlider and (input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseMovement) then
+		updateSliderFromX(pos2D.X)
+		return
+	end
+
+	if activeDragTarget and (input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseMovement) then
+		if dragPointerPos and (pos2D - dragPointerPos).Magnitude > 8 then
+			dragMoved = true
+		end
+		dragPointerPos = pos2D
+		return
+	end
+
+	if input.UserInputType == Enum.UserInputType.Touch then
+		local prev = lastTouchPos[input]
+		if prev then
+			local stepDelta = pos2D - prev
+			lastTouchPos[input] = pos2D
+			if not isJoystickTouch(pos2D) then
+				notifyPanMovement(stepDelta)
+			end
+		end
+	elseif input.UserInputType == Enum.UserInputType.MouseMovement then
+		notifyPanMovement(Vector2.new(input.Delta.X, input.Delta.Y))
+	end
+end)
+
+UIS.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.Touch then
+		local pos2D = getPointer2D(input)
+		if isTouchOnMenu(pos2D) then return end
+		lastTouchPos[input] = pos2D
+	end
+end)
+
+UIS.InputEnded:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+		activeDragTarget = nil
+		dragPointerPos = nil
+		dragFrameOffset = nil
+		isDraggingSlider = false
+	end
+	if input.UserInputType == Enum.UserInputType.Touch then
+		lastTouchPos[input] = nil
+	end
+end)
+
 local function updateRenderLoop()
+	if activeDragTarget and dragPointerPos and dragFrameOffset then
+		if activeDragTarget == "menu" and main.Visible then
+			local nx, ny = clampFramePos(main, dragPointerPos.X + dragFrameOffset.X, dragPointerPos.Y + dragFrameOffset.Y)
+			main.Position = UDim2.fromOffset(nx, ny)
+		elseif activeDragTarget == "bubble" and bubble.Visible then
+			local nx, ny = clampFramePos(bubble, dragPointerPos.X + dragFrameOffset.X, dragPointerPos.Y + dragFrameOffset.Y)
+			bubble.Position = UDim2.fromOffset(nx, ny)
+		end
+	end
+
 	local root = rootPart()
 	local cam = workspace.CurrentCamera
 	if not root or not cam then
@@ -1504,135 +1644,3 @@ RunService:BindToRenderStep(CFG.BIND_RENDER, Enum.RenderPriority.Last.Value, upd
 
 pcall(function() RunService:UnbindFromHeartbeat(CFG.BIND_HEARTBEAT) end)
 RunService:BindToHeartbeat(CFG.BIND_HEARTBEAT, updateHeartbeatLoop)
-
---------------------------------------------------------------------
--- Burbuja, minimizar y arrastre táctil directo
---------------------------------------------------------------------
-bubble = makeButton({
-	Name = "Burbuja",
-	Size = UDim2.fromOffset(60, 60),
-	Position = UDim2.fromOffset(20, 90),
-	BackgroundColor3 = UI.PANEL_BG,
-	Text = "⚡",
-	TextSize = 24,
-	TextColor3 = UI.ACCENT,
-	AutoButtonColor = false,
-	Visible = false,
-	ZIndex = 25,
-}, gui)
-create("UICorner", { CornerRadius = UDim.new(1, 0) }, bubble)
-addStroke(bubble, UI.ACCENT, 2)
-
-local draggingMenu = false
-local dragStartInput = nil
-local dragStartPos = nil
-local didDragMove = false
-
-local bubbleDrag = false
-local bubbleStartInput = nil
-local bubbleStartPos = nil
-local bubbleDidMove = false
-
-local function toggleMinimize()
-	if didDragMove then return end
-	local isMinimized = not main.Visible
-	main.Visible = isMinimized
-	bubble.Visible = not isMinimized
-	if not isMinimized then
-		local bx, by = clampToScreen(main.AbsolutePosition.X, main.AbsolutePosition.Y, bubble.AbsoluteSize)
-		bubble.Position = UDim2.fromOffset(bx, by)
-	end
-end
-
-local function restoreFromBubble()
-	if bubbleDidMove then return end
-	local mx, my = clampToScreen(bubble.AbsolutePosition.X, bubble.AbsolutePosition.Y, main.AbsoluteSize)
-	main.Position = UDim2.fromOffset(mx, my)
-	bubble.Visible = false
-	main.Visible = true
-end
-
-header.InputBegan:Connect(function(input)
-	if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
-		draggingMenu = true
-		didDragMove = false
-		dragStartInput = input.Position
-		dragStartPos = main.AbsolutePosition
-	end
-end)
-
-minBtn.MouseButton1Click:Connect(toggleMinimize)
-minBtn.TouchTap:Connect(toggleMinimize)
-
-bubble.InputBegan:Connect(function(input)
-	if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
-		bubbleDrag = true
-		bubbleDidMove = false
-		bubbleStartInput = input.Position
-		bubbleStartPos = bubble.AbsolutePosition
-	end
-end)
-
-bubble.MouseButton1Click:Connect(restoreFromBubble)
-bubble.TouchTap:Connect(restoreFromBubble)
-
-UIS.InputChanged:Connect(function(input)
-	local pos2D = Vector2.new(input.Position.X, input.Position.Y)
-
-	if isDraggingSlider and (input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseMovement) then
-		updateSliderFromX(pos2D.X)
-		return
-	end
-
-	if draggingMenu and (input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseMovement) then
-		local delta = input.Position - dragStartInput
-		if delta.Magnitude > 4 then
-			didDragMove = true
-		end
-		local newX, newY = clampToScreen(dragStartPos.X + delta.X, dragStartPos.Y + delta.Y, main.AbsoluteSize)
-		main.Position = UDim2.fromOffset(newX, newY)
-		return
-	end
-
-	if bubbleDrag and (input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseMovement) then
-		local delta = input.Position - bubbleStartInput
-		if delta.Magnitude > 6 then
-			bubbleDidMove = true
-		end
-		local newX, newY = clampToScreen(bubbleStartPos.X + delta.X, bubbleStartPos.Y + delta.Y, bubble.AbsoluteSize)
-		bubble.Position = UDim2.fromOffset(newX, newY)
-		return
-	end
-
-	if input.UserInputType == Enum.UserInputType.Touch then
-		local prev = lastTouchPos[input]
-		if prev then
-			local stepDelta = pos2D - prev
-			lastTouchPos[input] = pos2D
-			if not isJoystickTouch(pos2D) then
-				notifyPanMovement(stepDelta)
-			end
-		end
-	elseif input.UserInputType == Enum.UserInputType.MouseMovement then
-		notifyPanMovement(Vector2.new(input.Delta.X, input.Delta.Y))
-	end
-end)
-
-UIS.InputBegan:Connect(function(input)
-	if input.UserInputType == Enum.UserInputType.Touch then
-		local pos2D = Vector2.new(input.Position.X, input.Position.Y)
-		if isTouchOnMenu(pos2D) then return end
-		lastTouchPos[input] = pos2D
-	end
-end)
-
-UIS.InputEnded:Connect(function(input)
-	if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
-		draggingMenu = false
-		bubbleDrag = false
-		isDraggingSlider = false
-	end
-	if input.UserInputType == Enum.UserInputType.Touch then
-		lastTouchPos[input] = nil
-	end
-end)
